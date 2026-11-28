@@ -1,0 +1,29 @@
+{
+ "crate": "indexmap",
+ "version": "2.14.2",
+ "limonite": "ceae6ab",
+ "date": "2026-11-28",
+ "native": 183,
+ "same": 180,
+ "hostOnly": 0,
+ "differences": [
+  {
+   "test": "drain_bounds",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "replace_index",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "vacant_replace_index",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  }
+ ]
+}

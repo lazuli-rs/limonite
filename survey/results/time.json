@@ -1,0 +1,71 @@
+{
+ "crate": "time",
+ "version": "0.3.55",
+ "limonite": "c98d29d",
+ "date": "2026-11-28",
+ "native": 7010,
+ "same": 7000,
+ "hostOnly": 0,
+ "differences": [
+  {
+   "test": "duration::time_fn",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "called `Result::unwrap()` on an `Err` value: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "meta::alignment::case_08",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "assertion `left == right` failed: alignment of `time::error::component_range::ComponentRange` was 8"
+  },
+  {
+   "test": "meta::alignment::case_37",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "assertion `left == right` failed: alignment of `time::error::Error` was 8"
+  },
+  {
+   "test": "meta::alignment::case_38",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "assertion `left == right` failed: alignment of `time::error::format::Format` was 8"
+  },
+  {
+   "test": "meta::alignment::case_39",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "assertion `left == right` failed: alignment of `time::error::invalid_format_description::InvalidFormatDescription` was 8"
+  },
+  {
+   "test": "meta::alignment::case_40",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "assertion `left == right` failed: alignment of `time::error::parse::Parse` was 8"
+  },
+  {
+   "test": "meta::alignment::case_41",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "assertion `left == right` failed: alignment of `time::error::parse_from_description::ParseFromDescription` was 8"
+  },
+  {
+   "test": "meta::alignment::case_42",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "assertion `left == right` failed: alignment of `time::error::try_from_parsed::TryFromParsed` was 8"
+  },
+  {
+   "test": "meta::alignment::case_44",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "assertion `left == right` failed: alignment of `time::format_description::borrowed_format_item::BorrowedFormatItem<'_>` was 8"
+  },
+  {
+   "test": "utc_offset::local_offset_success_when_multithreaded",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  }
+ ]
+}

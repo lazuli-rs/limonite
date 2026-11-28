@@ -1,0 +1,10 @@
+{
+ "crate": "csv",
+ "version": "1.4.0",
+ "limonite": "ceae6ab",
+ "date": "2026-11-28",
+ "native": 183,
+ "same": 183,
+ "hostOnly": 0,
+ "differences": []
+}

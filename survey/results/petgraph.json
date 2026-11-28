@@ -1,0 +1,35 @@
+{
+ "crate": "petgraph",
+ "version": "0.8.3",
+ "limonite": "c98d29d",
+ "date": "2026-11-28",
+ "native": 346,
+ "same": 342,
+ "hostOnly": 0,
+ "differences": [
+  {
+   "test": "iso_large",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "file not found: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "uf_rand",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "could not initialize thread_rng: No entropy sources available (permanently unavailable)"
+  },
+  {
+   "test": "uf_u8_checked",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "could not initialize thread_rng: No entropy sources available (permanently unavailable)"
+  },
+  {
+   "test": "uf_u8",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "could not initialize thread_rng: No entropy sources available (permanently unavailable)"
+  }
+ ]
+}

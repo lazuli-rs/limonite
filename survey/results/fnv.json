@@ -1,0 +1,10 @@
+{
+ "crate": "fnv",
+ "version": "1.0.7",
+ "limonite": "ceae6ab",
+ "date": "2026-11-28",
+ "native": 1,
+ "same": 1,
+ "hostOnly": 0,
+ "differences": []
+}

@@ -1,0 +1,10 @@
+{
+ "crate": "crc32fast",
+ "version": "1.5.6",
+ "limonite": "ceae6ab",
+ "date": "2026-11-28",
+ "native": 14,
+ "same": 14,
+ "hostOnly": 3,
+ "differences": []
+}

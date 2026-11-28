@@ -1,0 +1,10 @@
+{
+ "crate": "percent-encoding",
+ "version": "2.3.2",
+ "limonite": "ceae6ab",
+ "date": "2026-11-28",
+ "native": 18,
+ "same": 18,
+ "hostOnly": 0,
+ "differences": []
+}

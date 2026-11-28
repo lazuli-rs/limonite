@@ -1,0 +1,26 @@
+{
+ "crate": "rand",
+ "version": "0.9.5",
+ "limonite": "c98d29d",
+ "date": "2026-11-28",
+ "native": 91,
+ "same": 88,
+ "hostOnly": 0,
+ "differences": [
+  {
+   "test": "distr::uniform::float::tests::test_float_assertions",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "rngs::xoshiro256plusplus::tests::reference",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "rngs::xoshiro256plusplus::tests::stable_seed_from_u64_and_from_seed",
+   "native": "ok",
+   "js": "not run"
+  }
+ ]
+}

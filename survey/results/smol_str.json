@@ -1,0 +1,16 @@
+{
+ "crate": "smol_str",
+ "version": "0.3.7",
+ "limonite": "c98d29d",
+ "date": "2026-11-28",
+ "native": 27,
+ "same": 26,
+ "hostOnly": 0,
+ "differences": [
+  {
+   "test": "smol_str_is_smol",
+   "native": "ok",
+   "js": "not run"
+  }
+ ]
+}

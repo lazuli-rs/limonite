@@ -1,0 +1,154 @@
+{
+ "crate": "once_cell",
+ "version": "1.21.4",
+ "limonite": "ceae6ab",
+ "date": "2026-11-28",
+ "native": 75,
+ "same": 51,
+ "hostOnly": 0,
+ "differences": [
+  {
+   "test": "imp::tests::test_size",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "imp::tests::stampede_once",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "imp::tests::poison_bad",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "imp::tests::wait_for_force_to_finish",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "race::once_ref_set",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: taking the address of a reference to a plain value is not supported"
+  },
+  {
+   "test": "race::once_bool_smoke_test",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "race::once_ref_smoke_test",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "race::once_non_zero_usize_smoke_test",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "race::once_non_zero_usize_first_wins",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "race_once_box::once_box_first_wins",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "sync_lazy::lazy_new",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "sync_lazy::static_lazy",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "sync_once_cell::get_does_not_block",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "sync_once_cell::once_cell",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "sync_once_cell::once_cell_drop",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "sync_lazy::lazy_poisoning",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "sync_once_cell::get_or_try_init",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "sync_once_cell::wait",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "sync_once_cell::wait_panic",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "unsync_lazy::lazy_poisoning",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "unsync_once_cell::get_or_try_init",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "race_once_box::once_box_smoke_test",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "sync_once_cell::once_cell_does_not_leak_partially_constructed_boxes",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "sync_once_cell::get_or_init_stress",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  }
+ ]
+}

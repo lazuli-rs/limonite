@@ -1,0 +1,10 @@
+{
+ "crate": "unicode-width",
+ "version": "0.2.3",
+ "limonite": "c98d29d",
+ "date": "2026-11-28",
+ "native": 37,
+ "same": 37,
+ "hostOnly": 0,
+ "differences": []
+}

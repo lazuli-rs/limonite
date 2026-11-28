@@ -1,0 +1,11 @@
+{
+ "crate": "base64",
+ "version": "0.22.1",
+ "limonite": "ceae6ab",
+ "date": "2026-11-28",
+ "native": 0,
+ "same": 0,
+ "hostOnly": 0,
+ "differences": [],
+ "problem": "no tests run natively: error: function pointers and raw pointers not derived from integers in patterns behave unpredictably and should not be relied upon"
+}

@@ -1,0 +1,37 @@
+{
+ "crate": "hashbrown",
+ "version": "0.17.2",
+ "limonite": "ceae6ab",
+ "date": "2026-11-28",
+ "native": 115,
+ "same": 110,
+ "hostOnly": 0,
+ "differences": [
+  {
+   "test": "map::test_map::test_catch_panic_clone_from_when_len_is_equal",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "map::test_map::test_catch_panic_clone_from_when_len_is_not_equal",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "raw::test_map::test_catch_panic_clone_from",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "map::test_map_with_mmap_allocations::test_tiny_allocation_gets_rounded_to_page_size",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "hashmap_reserve_survives_panicking_build_hasher",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  }
+ ]
+}

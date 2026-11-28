@@ -1,0 +1,10 @@
+{
+ "crate": "uuid",
+ "version": "1.29.3",
+ "limonite": "c98d29d",
+ "date": "2026-11-28",
+ "native": 62,
+ "same": 62,
+ "hostOnly": 0,
+ "differences": []
+}

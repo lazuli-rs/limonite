@@ -1,0 +1,10 @@
+{
+ "crate": "regex",
+ "version": "1.13.2",
+ "limonite": "c98d29d",
+ "date": "2026-11-28",
+ "native": 64,
+ "same": 64,
+ "hostOnly": 0,
+ "differences": []
+}

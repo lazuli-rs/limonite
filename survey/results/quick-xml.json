@@ -1,0 +1,10 @@
+{
+ "crate": "quick-xml",
+ "version": "0.37.5",
+ "limonite": "c98d29d",
+ "date": "2026-11-28",
+ "native": 181,
+ "same": 181,
+ "hostOnly": 0,
+ "differences": []
+}

@@ -1,0 +1,11 @@
+{
+ "crate": "toml",
+ "version": "0.8.23",
+ "limonite": "c98d29d",
+ "date": "2026-11-28",
+ "native": 0,
+ "same": 0,
+ "hostOnly": 0,
+ "differences": [],
+ "problem": "no tests run natively: "
+}

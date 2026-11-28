@@ -1,0 +1,337 @@
+{
+ "crate": "fixedbitset",
+ "version": "0.5.9",
+ "limonite": "ceae6ab",
+ "date": "2026-11-28",
+ "native": 65,
+ "same": 0,
+ "hostOnly": 0,
+ "differences": [
+  {
+   "test": "bitxor_assign_shorter",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "bitor_first_larger",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "bitor_assign_longer",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "bitand_assign_shorter",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "bitor_first_smaller",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "bitor_assign_shorter",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "bitand_assign_longer",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "bitor_equal_lengths",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "bitand_first_smaller",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary_trait",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "bitand_first_larger",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "bitand_equal_lengths",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "bitxor_assign_longer",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "bitxor_equal_lengths",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "bitxor_first_larger",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "bitxor_first_smaller",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "contains_all_in_range",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "contains_any_in_range",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "copy_bit",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "count_ones",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "count_zeroes",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "clone",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "default",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "display_trait",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "difference",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "extend_on_empty",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "extend",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "from_iterator",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "count_ones_oob",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "count_ones_negative_range",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "grow",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "from_iterator_ones",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "grow_and_insert",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "insert_range",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "grow_and_insert_usize_max_panics",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "intersection",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "into_ones",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "into_ones_last_positive_bit_and_unset",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "is_disjoint_first_longer",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "it_works",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "is_disjoint_first_shorter",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "maximum",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "minimum",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "ones",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "ones_last_positive_bit_and_unset",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "op_assign_ref",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "remove_range",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "set_range",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "subset_superset_longer",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "subset_superset_shorter",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "test_toggle",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "toggle_range",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "with_blocks",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "union",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "with_blocks_too_big",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "with_blocks_too_big_range_check",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "with_blocks_too_small",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "zeroes",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "symmetric_difference",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "test_is_clear",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "test_is_full",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "iter_ones_range",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "size_hint",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "size_hint_alternate",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "count_ones_panic",
+   "native": "ok",
+   "js": "not run"
+  }
+ ],
+ "problem": "JS build fails: error[E0432]: unresolved import `wasm_bindgen_test` --> tests/tests.rs:4:5 |"
+}

@@ -1,0 +1,10 @@
+{
+ "crate": "either",
+ "version": "1.19.0",
+ "limonite": "ceae6ab",
+ "date": "2026-11-28",
+ "native": 8,
+ "same": 8,
+ "hostOnly": 0,
+ "differences": []
+}

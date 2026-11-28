@@ -1,0 +1,11 @@
+{
+ "crate": "lazy_static",
+ "version": "1.5.1",
+ "limonite": "ceae6ab",
+ "date": "2026-11-28",
+ "native": 0,
+ "same": 0,
+ "hostOnly": 0,
+ "differences": [],
+ "problem": "no tests run natively: error: use of deprecated constant `std::u32::MAX`: replaced by the `MAX` associated constant on this type"
+}

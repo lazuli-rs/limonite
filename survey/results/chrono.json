@@ -1,0 +1,116 @@
+{
+ "crate": "chrono",
+ "version": "0.4.45",
+ "limonite": "ceae6ab",
+ "date": "2026-11-28",
+ "native": 290,
+ "same": 269,
+ "hostOnly": 0,
+ "differences": [
+  {
+   "test": "offset::local::tz_info::rule::tests::test_all_year_dst",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::rule::tests::test_full",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::rule::tests::test_invalid_offset_hour",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::rule::tests::test_negative_dst",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::rule::tests::test_negative_hour",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::rule::tests::test_quoted",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::rule::tests::test_rule_day",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::rule::tests::test_transition_rule",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::rule::tests::test_transition_rule_overflow",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::rule::tests::test_v3_file",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::timezone::tests::test_error",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::timezone::tests::test_leap_seconds",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::timezone::tests::test_leap_seconds_overflow",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::timezone::tests::test_no_dst",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::timezone::tests::test_no_tz_string",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::timezone::tests::test_time_zone",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::timezone::tests::test_tz_ascii_str",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::timezone::tests::test_v1_file_with_leap_seconds",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::timezone::tests::test_v2_file",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "offset::local::tz_info::timezone::tests::test_time_zone_from_posix_tz",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "try_verify_against_date_command",
+   "native": "ok",
+   "js": "not run"
+  }
+ ]
+}

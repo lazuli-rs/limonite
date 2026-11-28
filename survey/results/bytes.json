@@ -1,0 +1,37 @@
+{
+ "crate": "bytes",
+ "version": "1.12.2",
+ "limonite": "ceae6ab",
+ "date": "2026-11-28",
+ "native": 1080,
+ "same": 1075,
+ "hostOnly": 0,
+ "differences": [
+  {
+   "test": "buf::buf_impl::tests::sign_extend_more_than_eight_bytes_panics_in_debug",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "owned_safe_drop_on_as_ref_panic",
+   "native": "ok",
+   "js": "ignored"
+  },
+  {
+   "test": "split_off_to_at_gt_len",
+   "native": "ok",
+   "js": "ignored"
+  },
+  {
+   "test": "stress",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "sanity_check_odd_allocator",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "0b10000000000000000"
+  }
+ ]
+}

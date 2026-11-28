@@ -1,0 +1,10 @@
+{
+ "crate": "tinyvec",
+ "version": "1.13.3",
+ "limonite": "c98d29d",
+ "date": "2026-11-28",
+ "native": 19,
+ "same": 19,
+ "hostOnly": 0,
+ "differences": []
+}

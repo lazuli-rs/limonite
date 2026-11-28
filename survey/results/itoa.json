@@ -1,0 +1,10 @@
+{
+ "crate": "itoa",
+ "version": "1.0.19",
+ "limonite": "ceae6ab",
+ "date": "2026-11-28",
+ "native": 11,
+ "same": 11,
+ "hostOnly": 0,
+ "differences": []
+}

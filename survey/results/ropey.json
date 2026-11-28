@@ -1,0 +1,27 @@
+{
+ "crate": "ropey",
+ "version": "1.6.1",
+ "limonite": "c98d29d",
+ "date": "2026-11-28",
+ "native": 412,
+ "same": 409,
+ "hostOnly": 0,
+ "differences": [
+  {
+   "test": "tree::node_children::tests::search_char_idx_02",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tree::node_children::tests::search_line_break_idx_04",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "clone_rope_to_thread",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  }
+ ]
+}

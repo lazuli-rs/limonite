@@ -1,0 +1,36 @@
+{
+ "crate": "pulldown-cmark",
+ "version": "0.13.6",
+ "limonite": "c98d29d",
+ "date": "2026-11-28",
+ "native": 1262,
+ "same": 1257,
+ "hostOnly": 0,
+ "differences": [
+  {
+   "test": "parse::test::body_size",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parse::test::node_size",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "strings::test_special_string::inlinestr_fits_twentytwo",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "strings::test_special_string::inlinestr_not_fits_twentythree",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "strings::test_special_string::small_boxed_str_clones_to_stack",
+   "native": "ok",
+   "js": "not run"
+  }
+ ]
+}

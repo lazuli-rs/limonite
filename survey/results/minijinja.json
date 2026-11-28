@@ -1,0 +1,27 @@
+{
+ "crate": "minijinja",
+ "version": "2.24.0",
+ "limonite": "ceae6ab",
+ "date": "2026-11-28",
+ "native": 31,
+ "same": 28,
+ "hostOnly": 0,
+ "differences": [
+  {
+   "test": "compiler::instructions::test_sizes",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "value::tests::test_sizes",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "value::ops::tests::test_repeated_seq_add_does_not_overflow_stack",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "called `Result::unwrap()` on an `Err` value: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  }
+ ]
+}

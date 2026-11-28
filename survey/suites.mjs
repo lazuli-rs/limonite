@@ -9,6 +9,7 @@
 // * survey/expected.toml explains differences that are known (by design, or of the test setup); survey/REPORT.md
 //   sorts every difference into explained (by category) and unexplained, and lists entries that no longer match a
 //   difference (fixed, or the test renamed): remove those. The published figure is the raw one: same as native.
+// * --from-logs: no runs; the results again from each crate's saved logs (native.log, js.log), then the report.
 // * --report: no runs; the report again from the results (after editing expected.toml). --strict: exit 1 when a
 //   difference is unexplained or an entry is stale (CI).
 // * The native run is on the host (64-bit): a test that depends on the pointer width can differ for that reason
@@ -26,7 +27,7 @@ const lock = fs.readFileSync(path.join(here, "Cargo.lock"), "utf8");
 const version = (name) => [...lock.matchAll(/\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"/g)].filter((m) => m[1] === name).map((m) => m[2]).pop();
 const deps = [...fs.readFileSync(path.join(here, "Cargo.toml"), "utf8").split("[dependencies]")[1].matchAll(/^([a-z0-9_-]+)\s*=/gm)].map((m) => m[1]);
 const flags = process.argv.slice(2).filter((a) => a.startsWith("--")), picked = process.argv.slice(2).filter((a) => !a.startsWith("--"));
-const reportOnly = flags.includes("--report"), strict = flags.includes("--strict");
+const reportOnly = flags.includes("--report"), strict = flags.includes("--strict"), fromLogs = flags.includes("--from-logs");
 const names = picked.length ? picked : deps;
 const registry = fs.readdirSync(path.join(os.homedir(), ".cargo/registry/src")).map((d) => path.join(os.homedir(), ".cargo/registry/src", d));
 // outcome of every test, from libtest's output: name -> ok | FAILED | ignored
@@ -58,9 +59,41 @@ const reasons = (text) => new Map([...text.matchAll(/^---- (\S+) stdout ----\n([
   return [m[1], msg.slice(0, 240)];
 }));
 const hostOnlyTest = (k) => /(^|::)(aarch64|x86_64|x86|neon|sse2|avx2|specialized::aarch64)(::|$)/.test(k);
+/** A crate's result from its two runs' output (`jsText` null: not run, as when no test ran natively) */
+function compare(name, v, nativeText, jsText, timedOut) {
+  const want = outcomes(nativeText);
+  // tests of the host CPU's own code paths (memchr's aarch64 NEON, x86 SSE) exist only in the native build
+  const hostOnly = [...want.keys()].filter(hostOnlyTest);
+  for (const k of hostOnly) want.delete(k);
+  const result = { crate: name, version: v, limonite: commit, date: new Date().toISOString().slice(0, 10), native: want.size, same: 0, hostOnly: hostOnly.length, differences: [] };
+  if (want.size === 0) { result.problem = "no tests run natively: " + ((nativeText.match(/error[^\n]*/) ?? [""])[0].slice(0, 160)); return result }
+  const got = outcomes(jsText ?? "");
+  if (got.size === 0) result.problem = timedOut ? "JS build too slow: no result within 40 minutes, including building every dependency"
+    : "JS build fails: " + (((jsText ?? "").match(/error(\[\w+\])?:[^\n]*\n[^\n]*\n[^\n]*/) ?? [(jsText ?? "").slice(-300)])[0]).replace(/\s+/g, " ").slice(0, 200);
+  const whyJs = reasons(jsText ?? ""), whyNative = reasons(nativeText);
+  for (const [k, o] of want) {
+    if (got.get(k) === o) { result.same++; continue }
+    const d = { test: k, native: o, js: got.get(k) ?? "not run" };
+    const why = got.get(k) === "FAILED" ? whyJs.get(k) : o === "FAILED" ? whyNative.get(k) : undefined;
+    if (why) d.why = why;
+    result.differences.push(d);
+  }
+  return result;
+}
+const want_js = (nativeText) => [...outcomes(nativeText).keys()].some((k) => !hostOnlyTest(k));
 const commit = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root, encoding: "utf8" }).stdout.trim();
 
-if (!reportOnly) {
+if (fromLogs) {
+  fs.mkdirSync(resultsDir, { recursive: true });
+  for (const name of names) {
+    const v = version(name), dir = path.join(work, `${name}-${v}`);
+    if (!fs.existsSync(path.join(dir, "native.log"))) { console.log(`${name}: no saved logs in ${dir}`); continue }
+    const js = path.join(dir, "js.log");
+    const result = compare(name, v, fs.readFileSync(path.join(dir, "native.log"), "utf8"), fs.existsSync(js) ? fs.readFileSync(js, "utf8") : null, false);
+    fs.writeFileSync(path.join(resultsDir, `${name}.json`), JSON.stringify(result, null, 1) + "\n");
+    console.log(`${name}: ${result.problem ?? `${result.same} of ${result.native} same`} (from its logs)`);
+  }
+} else if (!reportOnly) {
   fs.mkdirSync(work, { recursive: true });
   fs.mkdirSync(resultsDir, { recursive: true });
   for (const name of names) {
@@ -89,28 +122,9 @@ if (!reportOnly) {
     const native = run("cargo", ["+nightly-2026-11-24", "test", "--tests", "--no-fail-fast", ...feats], { CARGO_TARGET_DIR: path.join(dir, "target/native") });
     const nativeText = native.stdout + native.stderr;
     fs.writeFileSync(path.join(dir, "native.log"), nativeText);
-    const want = outcomes(nativeText);
-    // tests of the host CPU's own code paths (memchr's aarch64 NEON, x86 SSE) exist only in the native build
-    const hostOnly = [...want.keys()].filter(hostOnlyTest);
-    for (const k of hostOnly) want.delete(k);
-    const result = { crate: name, version: v, limonite: commit, date: new Date().toISOString().slice(0, 10), native: want.size, same: 0, hostOnly: hostOnly.length, differences: [] };
-    if (want.size === 0) { result.problem = "no tests run natively: " + ((native.stderr.match(/error[^\n]*/) ?? [""])[0].slice(0, 160)); }
-    else {
-      const js = run("node", [path.join(root, "bin/limonite.mjs"), "test", "--no-fail-fast", ...feats]);
-      const jsText = js.stdout + js.stderr;
-      fs.writeFileSync(path.join(dir, "js.log"), jsText);
-      const got = outcomes(jsText);
-      if (got.size === 0) result.problem = js.error?.code === "ETIMEDOUT" ? "JS build too slow: no result within 40 minutes, including building every dependency"
-        : "JS build fails: " + ((jsText.match(/error(\[\w+\])?:[^\n]*\n[^\n]*\n[^\n]*/) ?? [jsText.slice(-300)])[0]).replace(/\s+/g, " ").slice(0, 200);
-      const whyJs = reasons(jsText), whyNative = reasons(nativeText);
-      for (const [k, o] of want) {
-        if (got.get(k) === o) { result.same++; continue }
-        const d = { test: k, native: o, js: got.get(k) ?? "not run" };
-        const why = got.get(k) === "FAILED" ? whyJs.get(k) : o === "FAILED" ? whyNative.get(k) : undefined;
-        if (why) d.why = why;
-        result.differences.push(d);
-      }
-    }
+    const js = want_js(nativeText) ? run("node", [path.join(root, "bin/limonite.mjs"), "test", "--no-fail-fast", ...feats]) : null;
+    if (js) fs.writeFileSync(path.join(dir, "js.log"), js.stdout + js.stderr);
+    const result = compare(name, v, nativeText, js ? js.stdout + js.stderr : null, js?.error?.code === "ETIMEDOUT");
     fs.writeFileSync(path.join(resultsDir, `${name}.json`), JSON.stringify(result, null, 1) + "\n");
     console.log(`${name}: ${result.problem ?? `${result.same} of ${result.native} same`}`);
   }

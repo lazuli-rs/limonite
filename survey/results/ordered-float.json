@@ -1,0 +1,17 @@
+{
+ "crate": "ordered-float",
+ "version": "5.5.1",
+ "limonite": "ceae6ab",
+ "date": "2026-11-28",
+ "native": 72,
+ "same": 71,
+ "hostOnly": 0,
+ "differences": [
+  {
+   "test": "not_nan_panic_safety",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  }
+ ]
+}

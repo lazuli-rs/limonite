@@ -1,0 +1,10 @@
+{
+ "crate": "sha2",
+ "version": "0.10.9",
+ "limonite": "c98d29d",
+ "date": "2026-11-28",
+ "native": 8,
+ "same": 8,
+ "hostOnly": 0,
+ "differences": []
+}

@@ -1,0 +1,41 @@
+{
+ "crate": "url",
+ "version": "2.5.9",
+ "limonite": "c98d29d",
+ "date": "2026-11-28",
+ "native": 71,
+ "same": 65,
+ "hostOnly": 0,
+ "differences": [
+  {
+   "test": "issue_197",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "new_directory_paths",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "new_file_paths",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "new_path_bad_utf8",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "test_url_from_file_path",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "test_socket_addrs",
+   "native": "ok",
+   "js": "not run"
+  }
+ ]
+}

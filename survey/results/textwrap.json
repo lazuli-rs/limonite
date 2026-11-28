@@ -1,0 +1,40 @@
+{
+ "crate": "textwrap",
+ "version": "0.16.4",
+ "limonite": "c98d29d",
+ "date": "2026-11-28",
+ "native": 163,
+ "same": 158,
+ "hostOnly": 0,
+ "differences": [
+  {
+   "test": "word_separators::tests::find_words_colored_text",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "test_readme_deps",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "could not read README.md: operation not supported on this platform"
+  },
+  {
+   "test": "test_changelog",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "could not read CHANGELOG.md: operation not supported on this platform"
+  },
+  {
+   "test": "test_dependency_graph",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "could not read src/lib.rs: operation not supported on this platform"
+  },
+  {
+   "test": "test_html_root_url",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "could not read src/lib.rs: operation not supported on this platform"
+  }
+ ]
+}
