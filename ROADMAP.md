@@ -1,0 +1,57 @@
+# Roadmap
+
+What's planned for Limonite and not built yet, roughly by priority within each section. The design notes in `docs/`
+have the history behind each item; `survey/REPORT.md` and `survey/expected.toml` say where the crate survey stands.
+
+## Using it
+
+* **Install without building.** Today a user installs the pinned nightly and runs `./build-sysroot.sh`. Ship the
+  backend and std prebuilt per platform, fetched once and checked by checksum (the way lazuli-cli fetches Tailwind),
+  behind an installable command: `limonite-cli` or `cargo-limonite` (both names free on crates.io; `limonite-cli` is
+  reserved). The nightly stays hidden: projects keep stable Rust.
+* **Windows.** macOS and Linux work; the backend's library name and the build scripts are the starting points.
+* **Releases on crates.io.** `limonite-port`, `limonite-wasm` and the CLI as 0.1.0 (the names are reserved with 0.0.0
+  placeholders).
+* **Tooling.** A Vite plugin, and a `limonite dev` command built on Vite as a library.
+* **From Rust.js's ideas** (github.com/rust-js-lang/rust-js, compared 2026-11-26): TypeScript declarations for
+  exported modules, bindings generated from the browsers' WebIDL, mutation testing of the backend.
+
+## Correctness
+
+* **The address of a reference to a plain value** that arrived as an argument or return value (4 survey tests: slab,
+  once_cell): such references are the value itself, and taking their address is refused. Fixing it means giving only
+  the references whose address is taken a pointer form, across calls. Deferred as the riskiest change left.
+* **Unwinding.** `catch_unwind` (48 survey tests) needs `panic = unwind`. Decide between rewriting those tests to run
+  under abort (docs/TEST-CORPUS.md) and supporting unwinding.
+* **A correctness gap in formatting:** `format_args!` that the optimizer doesn't turn into a template goes through the
+  runtime path, where a formatter's error panics instead of returning `Err(fmt::Error)` (`tests/fmterr.rs` under
+  `JS_NOOPT`).
+* **`Rc::from_raw` of an unsized `Rc<dyn Fn>`** gives a silent wrong answer; it must at least throw.
+* **Not run yet:** the torture tests and gates 3 and 4 of docs/DESIGN.md; the optimizer passes are tested by programs,
+  not proven or fuzzed.
+
+## The crate survey
+
+* **Compare like with like:** run the native side as a release build too, so the "debug-assertions" category (tests
+  that exist only with debug assertions) goes away.
+* Crates that can't be surveyed yet: base64 (a test dependency no longer compiles on the pinned nightly), winnow (its
+  tests need snapbox, which doesn't build for wasm). Watch for newer versions.
+* More crates: the survey has 53; popular crates with real test suites are welcome.
+
+## Size and speed
+
+* **Smaller output.** `docs/agents/COMPILER-SIZE.md` is the brief: the Lazuli counter is 37.8 KB brotli where Solid's
+  own is 12.3 KB. Leads: enums as plain JS values, structured control flow (never from anything named `structurizer`:
+  LGPL), panic sites, rt.js, capture-free closures.
+* **Slow spots:** `u128` (BigInt: ppv-lite86), num-bigint, ryu; a size regression of about 900 bytes per program from
+  `Vec::retain` through `$copy`; the `words` benchmark (91 ms → 128 ms).
+
+## Debugging
+
+* **Debug info per crate:** separate files in debug builds, so DevTools shows each crate as its own script.
+* The DevTools formatter shows enums without fields poorly.
+
+## Other frameworks
+
+Limonite isn't tied to Lazuli. React's or Vue's reactivity could be ported to Rust the way Solid's was (lazuli-rs/lazuli
+is the example). Interest is welcome in an issue.
