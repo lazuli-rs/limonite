@@ -630,7 +630,7 @@ export function $rotate(s, mid, loc) {
   for (let i = 0; i < head.length; i++) s.b[s.o + tail.length + i] = head[i];
 }
 export const $cloneArr = (a) => (ArrayBuffer.isView(a) ? a.slice() : a.map((x) => (x === null || typeof x !== "object" ? x : x.$clone ? x.$clone() : $cloneArr(x))));
-export const $repeat = (x, n) => Array.from({ length: n }, () => (x === undefined || x === null || typeof x !== "object" ? x : x.$clone ? x.$clone() : x.slice()));
+export const $repeat = (x, n) => Array.from({ length: n }, () => (x === undefined || x === null || typeof x !== "object" ? x : x.$clone ? x.$clone() : $cloneArr(x)));
 export const $arr = (p) => (Array.isArray(p) || ArrayBuffer.isView(p) || p instanceof Alias1 ? p : p.$v);
 export function $setArr(a, s) {
   if (a instanceof BlkArr || a instanceof PunPtr) { a.$v = s; return; }
