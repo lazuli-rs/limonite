@@ -52,7 +52,7 @@ impl<T: Trace> Obj<T> {
         { core::ptr::eq(&**self, &**other) }
     }
     /// identity as a number, for keys (stable while the object lives)
-    pub fn addr(&self) -> usize { &**self as *const T as *const () as usize }
+    pub fn addr(&self) -> usize { imp::addr(self) }
 }
 /// objects compare by identity, as in JS
 impl<T: Trace> PartialEq for Obj<T> { fn eq(&self, other: &Self) -> bool { self.same(other) } }
@@ -73,6 +73,7 @@ mod imp {
         fn trace(&self, t: &mut gcmodule::Tracer) { self.0.trace(t) }
         fn is_type_tracked() -> bool { true }
     }
+    pub fn addr<T: Trace>(o: &Obj<T>) -> usize { &**o as *const T as *const () as usize }
 }
 
 #[cfg(limonite)]
@@ -80,11 +81,18 @@ mod imp {
     use super::Trace;
     /// A reference to a JS object: the object itself
     // (a reference, which the backend represents as the object itself; a raw pointer would be a pointer object)
-    pub struct Obj<T: Trace>(&'static T);
-    impl<T: Trace> Obj<T> { pub fn new(v: T) -> Obj<T> { Obj(Box::leak(Box::new(v))) } }
+    pub struct Obj<T: Trace>(&'static Identity<T>);
+    /// What an `Obj` points at. The backend knows this type by its path (compiler/src/rep.rs, `struct_kind`): when `T`
+    /// is a JS object (a struct, an array...) it is `T` itself, at no cost; when `T` is a plain value (a number, an
+    /// `Option<String>`, a one-field struct from another crate, which is kept as its field) it is an object holding
+    /// it. A reference to a plain value is that value, so without it two `Obj`s holding `None` would be one object.
+    #[doc(hidden)]
+    pub struct Identity<T>(T);
+    impl<T: Trace> Obj<T> { pub fn new(v: T) -> Obj<T> { Obj(Box::leak(Box::new(Identity(v)))) } }
     impl<T: Trace> Clone for Obj<T> { fn clone(&self) -> Self { Obj(self.0) } }
     impl<T: Trace> Copy for Obj<T> {}
-    impl<T: Trace> core::ops::Deref for Obj<T> { type Target = T; fn deref(&self) -> &T { self.0 } }
+    impl<T: Trace> core::ops::Deref for Obj<T> { type Target = T; fn deref(&self) -> &T { &self.0 .0 } }
+    pub fn addr<T: Trace>(o: &Obj<T>) -> usize { o.0 as *const Identity<T> as *const () as usize }
 }
 
 // ---- Slot

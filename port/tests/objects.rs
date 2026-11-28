@@ -188,3 +188,28 @@ fn numbers_and_sorting() {
     port::sort_by_key(&mut big, |x| *x);
     assert!(big.iter().enumerate().all(|(i, x)| *x == i as u32));
 }
+
+// const a = { v: null }, b = { v: null }; a === b, map.set(a, 1), map.set(b, 2)  →  false, two entries: objects are
+// distinct whatever they hold. On the web an `Obj` of a one-field type from another crate (`Cell`, `Slot`, Lazuli's
+// `ContextSymbol { description: Option<String> }`) is represented as the field, which has no identity of its own.
+#[test]
+fn identity_whatever_the_contents() {
+    let (a, b) = (Obj::new(Cell::new(None::<u32>)), Obj::new(Cell::new(None::<u32>)));
+    assert!(!a.same(&b) && a.same(&a.clone()) && a != b && a.addr() != b.addr());
+    let m: port::Map<Obj<Cell<Option<u32>>>, u32> = port::Map::new();
+    m.set(a.clone(), 1);
+    m.set(b.clone(), 2);
+    assert_eq!((m.size(), m.get(&a), m.get(&b)), (2, Some(1), Some(2)));
+    a.set(Some(5));
+    assert_eq!((a.get(), b.get()), (Some(5), None));
+    let (c, d) = (Obj::new(Slot::new(None::<String>)), Obj::new(Slot::new(None::<String>)));
+    assert!(!c.same(&d) && c.addr() != d.addr());
+    c.set(Some("x".into()));
+    assert_eq!((c.with(|v| v.clone()), d.with(|v| v.clone())), (Some("x".to_string()), None));
+    let (e, f) = (Obj::new(7u32), Obj::new(7u32));
+    assert!(!e.same(&f) && e.addr() != f.addr() && *e == 7);
+    // Lazuli's unnamed contexts: Obj::new(ContextSymbol { description: None }) twice, a one-field struct of another
+    // crate, which is represented as its `Option<String>`
+    let (g, h) = (Obj::new(None::<String>), Obj::new(None::<String>));
+    assert!(!g.same(&h) && g.addr() != h.addr() && g.is_none());
+}

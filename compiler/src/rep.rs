@@ -274,6 +274,10 @@ impl<'tcx> Cx<'tcx> {
         let live: std::vec::Vec<_> = fs.iter().enumerate().filter(|(_, f)| !self.void_or_unsized(f.1)).collect();
         match live.as_slice() {
             [] => Void,
+            // port's `Identity<T>` (port/src/obj.rs, what an `Obj` points at on the web): `T` itself when `T` is a JS object,
+            // which has identity already; otherwise an object holding it, so that two `Obj`s of equal plain values (two
+            // `None`s) are two objects, as JS's are
+            [(i, f)] if self.is_identity(t) => if self.ind(f.1) { New(FieldIdx::from_usize(*i), f.1) } else { Struct },
             // a one-field struct in the program itself stays a class, because its field has a name worth keeping
             [(_, f)] if matches!(t.kind(), ty::Adt(a, _) if a.did().is_local() && a.is_struct() && !a.repr().transparent()) && !f.0.starts_with('_') => Struct,
             [(i, f)] => New(FieldIdx::from_usize(*i), f.1),
@@ -283,6 +287,10 @@ impl<'tcx> Cx<'tcx> {
         }
     }
     fn void_or_unsized(&self, t: Ty<'tcx>) -> bool { self.sized(t) && self.void(t) }
+    /// port's `Identity<T>` (see struct_kind)
+    fn is_identity(&self, t: Ty<'tcx>) -> bool {
+        matches!(t.kind(), ty::Adt(a, _) if a.is_struct() && self.tcx.crate_name(a.did().krate).as_str() == "port" && crate::overlay::path(self.tcx, a.did()) == "port::obj::imp::Identity")
+    }
     /// Is field `i` the only field of struct `t` that holds anything, so that `t` is kept as that field (struct_kind's
     /// `New`)? Asked of unsized structs too (`core::error::Request`, a wrapper of `Tagged<dyn Erased>`).
     pub fn newtype_field(&self, t: Ty<'tcx>, i: usize) -> bool {
@@ -291,6 +299,8 @@ impl<'tcx> Cx<'tcx> {
         let fs = self.fields(t, FIRST_VARIANT);
         let live: std::vec::Vec<_> = fs.iter().enumerate().filter(|(_, f)| !self.void_or_unsized(f.1)).collect();
         match live.as_slice() {
+            // (port's `Identity<T>` is its field only when that is a JS object: struct_kind)
+            [(j, f)] if self.is_identity(t) => self.ind(f.1) && *j == i,
             [(_, f)] if a.did().is_local() && !a.repr().transparent() && !f.0.starts_with('_') => false,
             [(j, _)] => *j == i,
             _ => false,
