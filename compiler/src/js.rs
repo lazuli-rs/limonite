@@ -366,6 +366,8 @@ pub fn simp(e: &mut E) {
             (E::Glob(g), [E::Ref(p), n, ..]) if g == "$padd" => match &**p { E::Idx(o, i) => { let mut s = bin("+", (**i).clone(), n.clone()); simp(&mut s); Some(E::Ref(b(idx((**o).clone(), s)))) } _ => None },
             (E::Glob(g), [E::Ref(p), n]) if g == "$slice" => match &**p { E::Idx(o, i) => Some(E::New("Slice".into(), vec![(**o).clone(), (**i).clone(), n.clone()])), _ => None },
             (E::Glob(g), [E::Ref(p), ..]) if g == "$vecFrom" => match &**p { E::Idx(o, i) if **i == E::Num(0.0) => Some(E::New("Vec".into(), vec![(**o).clone(), E::Num(0.0)])), _ => None },
+            // `$tidEq` only reads the two TypeIds: a copy made to pass one by value (`ty.slice()`) is not needed
+            (E::Glob(g), [x, y]) if g == "$tidEq" && (is_copy_call(x) || is_copy_call(y)) => Some(call(g, vec![uncopied(x), uncopied(y)])),
             // formatting that cannot fail needs no try (numbers and text); nor does format! or panic!, which panic
             // as an uncaught failure does (`$fmtFailed`)
             (E::Glob(g), [x]) if g == "$fmtTry" && !may_fail_fmt(x) => Some(x.clone()),
@@ -423,6 +425,10 @@ pub fn simp(e: &mut E) {
     };
     if let Some(n) = new { *e = n; simp(e); }
 }
+/// `x.slice()`: a copy of an array value
+fn is_copy_call(e: &E) -> bool { matches!(e, E::Call(m, a) if a.is_empty() && matches!(&**m, E::Mem(_, f) if f == "slice")) }
+/// `x` for `x.slice()`
+fn uncopied(e: &E) -> E { match e { E::Call(m, a) if a.is_empty() => match &**m { E::Mem(x, f) if f == "slice" => (**x).clone(), _ => e.clone() }, _ => e.clone() } }
 /// Whether formatting `e` may run a formatting impl that returns Err (`$show`, `$args`), or anything else unknown
 fn may_fail_fmt(e: &E) -> bool {
     let mut y = false;
