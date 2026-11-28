@@ -1,0 +1,1 @@
+fn main() { println!("{:08x} {:08x}", crc32fast::hash(b"123456789"), crc32fast::hash(b"")); let mut h = crc32fast::Hasher::new(); h.update(b"1234"); h.update(b"56789"); println!("{:08x}", h.finalize()); let big: Vec<u8> = (0..1000u32).map(|x| x as u8).collect(); println!("{:08x}", crc32fast::hash(&big)); }

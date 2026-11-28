@@ -1,0 +1,1 @@
+use uuid::Uuid; fn main() { let u = Uuid::parse_str("67e55044-10b1-426f-9247-bb680e5fe0c8").unwrap(); println!("{u} {} {:?}", u.simple(), u.get_version_num()); println!("{}", Uuid::new_v5(&Uuid::NAMESPACE_DNS, b"rust-lang.org")); println!("{:?} {}", Uuid::parse_str("x").is_err(), Uuid::nil().is_nil()); println!("{:x}", u.as_u128()); }

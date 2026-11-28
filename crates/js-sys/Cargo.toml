@@ -1,0 +1,13 @@
+[package]
+name = "js-sys"
+version = "0.3.83"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "limonite drop-in for js-sys: JS built-ins as JS values"
+
+[features]
+default = ["std"]
+std = ["wasm-bindgen/std"]
+
+[dependencies]
+wasm-bindgen = { version = "0.2", default-features = false }

@@ -1,0 +1,1 @@
+use bytes::{Buf, BufMut, Bytes, BytesMut}; fn main() { let mut b = BytesMut::with_capacity(16); b.put_u16(0x1234); b.put_slice(b"hello"); b.put_u32_le(7); let mut f: Bytes = b.freeze(); println!("{:x} {:?}", f.get_u16(), f.slice(0..5)); let h = f.split_to(5); println!("{h:?} {}", f.get_u32_le()); let s = Bytes::from_static(b"static"); println!("{:?} {}", s.clone(), s.len()); }

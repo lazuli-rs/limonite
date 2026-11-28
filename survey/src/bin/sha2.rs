@@ -1,0 +1,1 @@
+use sha2::{Digest, Sha256, Sha512}; fn main() { println!("{:x}", Sha256::digest(b"abc")); println!("{:x}", Sha512::digest(b"abc")); let mut h = Sha256::new(); for i in 0..50u32 { h.update(i.to_le_bytes()) } println!("{:x}", h.finalize()); }

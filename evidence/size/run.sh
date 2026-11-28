@@ -1,0 +1,2 @@
+cd out; python3 -m http.server 8933 --bind 127.0.0.1 >/dev/null 2>&1 & SP=$!; sleep 1
+for f in preact solid svelte react leptos dioxus; do for n in 1 50; do echo "$f$n: $("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu --user-data-dir=$PWD/../chromeprof --virtual-time-budget=8000 --enable-logging=stderr --dump-dom http://127.0.0.1:8933/$f$n.html 2>&1 | grep -o -E '<title>[^<]*|CONSOLE.*' | head -2 | tr '\n' ' ')"; done; done; kill $SP

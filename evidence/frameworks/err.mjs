@@ -1,0 +1,12 @@
+import { JSDOM } from '../solid/node_modules/jsdom/lib/api.js';
+const d = new JSDOM('<div id=app></div>', { pretendToBeVisual: true });
+for (const k of ['window','document','Node','Element','SVGElement','Event','HTMLElement','Text','Comment','DocumentFragment','ShadowRoot']) globalThis[k] = k === 'window' ? d.window : d.window[k];
+const { createVaporApp, template, on, createComponent, onErrorCaptured } = await import('./node_modules/vue/dist/vue.runtime-with-vapor.esm-browser.js').catch(async () => import('vue'));
+let escaped = null; d.window.addEventListener('error', (e) => { escaped = e.error?.message; e.preventDefault(); });
+const t = template('<button>x</button>');
+const Child = { __vapor: true, setup() { const b = t(); on(b, 'click', () => { throw new Error('boom in handler'); }); return b; } };
+let captured = null;
+const App = { __vapor: true, setup() { onErrorCaptured((e) => { captured = e.message; return false; }); return createComponent(Child); } };
+const app = createVaporApp(App); let handler = null; app.config.errorHandler = (e) => { handler = e.message; };
+app.mount('#app'); d.window.document.querySelector('button').click();
+console.log({ escapedToWindow: escaped, onErrorCaptured: captured, appErrorHandler: handler });

@@ -1,0 +1,1 @@
+use heck::*; fn main() { for s in ["hello world", "XMLHttpRequest", "some_snake-case", "ÉcoleNormale"] { println!("{} {} {} {} {}", s.to_snake_case(), s.to_upper_camel_case(), s.to_kebab_case(), s.to_title_case(), s.to_shouty_snake_case()); } }

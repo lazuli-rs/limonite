@@ -1,0 +1,1 @@
+fn main() { let mut b = ryu::Buffer::new(); for f in [0.0, 1.0, 0.1, 1e21, 1e-7, 123456.789, f64::MAX, f64::MIN_POSITIVE, -2.5e-300] { println!("{}", b.format(f)); } for f in [0.1f32, 3.4e38, 1e-45] { println!("{}", ryu::Buffer::new().format(f)); } }

@@ -1,0 +1,1 @@
+fn main() { println!("{} {} {:.4} {:.4}", strsim::levenshtein("kitten", "sitting"), strsim::damerau_levenshtein("ab", "ba"), strsim::jaro_winkler("martha", "marhta"), strsim::sorensen_dice("night", "nacht")); println!("{:?}", strsim::hamming("abc", "ab").is_err()); }

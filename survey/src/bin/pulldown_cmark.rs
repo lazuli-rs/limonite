@@ -1,0 +1,1 @@
+use pulldown_cmark::{html, Options, Parser}; fn main() { let md = "# Title\n\nSome *emph* and **bold** `code`.\n\n* a\n* b [link](http://x.y)\n\n> quote\n\n```rust\nfn x() {}\n```\n\n|a|b|\n|-|-|\n|1|2|\n"; let mut s = String::new(); html::push_html(&mut s, Parser::new_ext(md, Options::all())); println!("{s}"); }

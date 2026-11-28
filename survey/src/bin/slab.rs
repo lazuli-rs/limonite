@@ -1,0 +1,1 @@
+use slab::Slab; fn main() { let mut s = Slab::new(); let a = s.insert("a".to_string()); let b = s.insert("b".to_string()); s.remove(a); let c = s.insert("c".into()); println!("{a} {b} {c} {:?} {}", s.get(b), s.len()); println!("{:?}", s.iter().collect::<Vec<_>>()); println!("{:?}", s.try_remove(9)); }

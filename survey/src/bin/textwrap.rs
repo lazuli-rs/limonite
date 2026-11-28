@@ -1,0 +1,1 @@
+fn main() { let t = "The quick brown fox jumps over the lazy dog, then naps for a while."; for l in textwrap::wrap(t, 20) { println!("{l}") } println!("{}", textwrap::fill("a-very-long-hyphenated-word and more", 12)); println!("{}", textwrap::indent("x\ny\n", "  ")); println!("{}", textwrap::dedent("    a\n      b\n")); }

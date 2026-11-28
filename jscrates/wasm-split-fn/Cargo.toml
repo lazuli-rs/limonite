@@ -1,0 +1,15 @@
+[package]
+name = "wasm-split-fn"
+version = "0.1.0"
+edition = "2021"
+description = "#[wasm] functions next to their callers: WebAssembly on the web (limonite build), plain Rust natively"
+publish = false
+
+[dependencies]
+limonite-wasm = { path = "../../crates/limonite-wasm" }
+limonite-port = { path = "../../port" }
+
+[lints.rust]
+unexpected_cfgs = { level = "allow", check-cfg = ["cfg(limonite)", "cfg(limonite_wasm)"] }
+
+[workspace]

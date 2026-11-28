@@ -1,0 +1,15 @@
+[package]
+name = "limonite-wasm-macro"
+version = "0.1.0"
+edition = "2021"
+description = "The #[wasm] attribute of limonite-wasm"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+proc-macro = true
+
+[dependencies]
+syn = { version = "2", features = ["full"] }
+quote = "1"
+proc-macro2 = "1"

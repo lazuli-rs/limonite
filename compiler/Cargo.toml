@@ -1,0 +1,17 @@
+[package]
+name = "rustc_codegen_js"
+version = "0.0.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[lib]
+crate-type = ["dylib"]
+
+[package.metadata.rust-analyzer]
+rustc_private = true
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[workspace]

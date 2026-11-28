@@ -1,0 +1,1 @@
+fn main() { println!("{} {:?} {:?}", hex::encode([0, 15, 255, 16]), hex::decode("00ff10"), hex::decode("0g").map_err(|e| e.to_string())); let mut b = [0u8; 4]; hex::decode_to_slice("deadbeef", &mut b).unwrap(); println!("{b:?}"); }

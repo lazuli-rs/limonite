@@ -1,0 +1,1 @@
+use ordered_float::{NotNan, OrderedFloat}; use std::collections::BTreeSet; fn main() { let mut v = vec![OrderedFloat(2.5), OrderedFloat(f64::NAN), OrderedFloat(-1.0), OrderedFloat(0.0)]; v.sort(); println!("{v:?}"); let s: BTreeSet<_> = [3.0, 1.0, 3.0].into_iter().map(|x| NotNan::new(x).unwrap()).collect(); println!("{s:?} {}", NotNan::new(f64::NAN).is_err()); }

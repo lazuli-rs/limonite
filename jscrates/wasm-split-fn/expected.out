@@ -1,0 +1,12 @@
+checksum("Wikipedia") = 0x11e60398
+checksum(100000 bytes) = 0x437bc42e
+word_count = 5
+word_count("") = 0
+histogram = [2, 4, 0, 1]
+histogram(empty) = [0, 0, 0]
+normalize = [0.25, -1.0, 0.5, 0.125]
+shout = GRÜSSE!
+mix = 0x325a7044117884ab
+mix = 0xc000000000000000
+run_lengths = [3, 1, 2, 4]
+done

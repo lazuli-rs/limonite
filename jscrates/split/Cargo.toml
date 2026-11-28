@@ -1,0 +1,9 @@
+[package]
+name = "split-demo"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+limonite-port = { path = "../../port" }
+[lints.rust]
+unexpected_cfgs = { level = "allow", check-cfg = ["cfg(limonite)"] }
+[workspace]

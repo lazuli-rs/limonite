@@ -1,0 +1,1 @@
+use fixedbitset::FixedBitSet; fn main() { let mut b = FixedBitSet::with_capacity(100); for i in [1, 31, 32, 64, 99] { b.insert(i) } println!("{:?} {} {}", b.ones().collect::<Vec<_>>(), b.count_ones(..), b[32]); let mut c = FixedBitSet::with_capacity(100); c.insert_range(30..40); b.intersect_with(&c); println!("{:?}", b.ones().collect::<Vec<_>>()); }

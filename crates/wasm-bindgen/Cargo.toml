@@ -1,0 +1,21 @@
+[package]
+name = "wasm-bindgen"
+version = "0.2.106"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "limonite drop-in for wasm-bindgen: JsValue is the JS value itself"
+
+[features]
+default = ["std"]
+std = []
+enable-interning = ["std"]
+gg-alloc = []
+msrv = []
+rustversion = []
+serde-serialize = ["std"]
+spans = []
+strict-macro = []
+xxx_debug_only_print_generated_code = []
+
+[dependencies]
+limonite-wb-macro = { path = "macro" }

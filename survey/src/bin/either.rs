@@ -1,0 +1,1 @@
+use either::{Either, Left, Right}; fn f(n: i32) -> Either<i32, String> { if n > 0 { Left(n) } else { Right(format!("neg{n}")) } } fn main() { for n in [1, -1] { println!("{:?} {}", f(n), f(n)); } let it = if std::hint::black_box(true) { Left(0..3) } else { Right([7, 8].into_iter()) }; println!("{:?}", it.map(|x| x * 2).collect::<Vec<i32>>()); }

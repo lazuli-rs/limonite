@@ -1,0 +1,33 @@
+[package]
+name = "limonite-port"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "JS built-ins as Rust types: the real ones when compiled to JS by limonite, Rust implementations natively"
+publish = false
+
+# (published as limonite-port; code names it `port`)
+[lib]
+name = "port"
+
+[lints.rust]
+unexpected_cfgs = { level = "allow", check-cfg = ["cfg(limonite)"] }
+
+[features]
+# `port::fetch` natively (on the web it is JS's own `fetch`, always there): ureq, HTTP/1.1, plain http
+fetch = ["dep:ureq"]
+# https for it: rustls (ring) with the webpki roots
+fetch-tls = ["fetch", "ureq?/rustls"]
+
+[target.'cfg(not(limonite))'.dependencies]
+gcmodule = { version = "0.3", default-features = false, features = ["derive"] }
+ureq = { version = "3.1", default-features = false, optional = true }
+
+[target.'cfg(not(limonite))'.dev-dependencies]
+gcmodule = { version = "0.3", default-features = false, features = ["derive"] }
+
+[[test]]
+name = "fetch_net"
+required-features = ["fetch"]
+
+[workspace]

@@ -1,0 +1,13 @@
+[package]
+name = "wasm-bindgen-test"
+version = "0.3.56"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "limonite drop-in for wasm-bindgen-test: its tests are ordinary #[test]s, run by `limonite test`"
+
+[features]
+default = ["std"]
+std = []
+
+[dependencies]
+limonite-wbt-macro = { path = "macro" }

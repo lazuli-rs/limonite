@@ -1,0 +1,1 @@
+bitflags::bitflags! { #[derive(Debug, Clone, Copy, PartialEq)] struct F: u32 { const A = 1; const B = 2; const C = 4; } } fn main() { let mut f = F::A | F::C; println!("{f:?} {} {}", f.contains(F::A), f.bits()); f.toggle(F::B); f.remove(F::A); println!("{f:?} {:?} {:?}", F::from_bits(9), F::all()); }

@@ -1,0 +1,13 @@
+hello from an extern block
+7.5
+2 Some(2.5) None true false
+{"x":[1,2]}
+parse failed: true
+second
+out of range true
+true false
+1577836800000
+9007199254740991
+Ok("a b") true
+true true true
+[104, 195, 169, 108, 108, 111] "éllo"

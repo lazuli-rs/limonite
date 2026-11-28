@@ -1,0 +1,5 @@
+// node harness/quick.mjs <bench name>...  -- time only
+import path from "node:path"; import fs from "node:fs"; import { spawnSync } from "node:child_process"; import { ROOT, compileJs, oracle } from "./lib.mjs";
+const t = (f) => { let best = 1e9, out = ""; for (let i = 0; i < 4; i++) { const s = performance.now(); const r = spawnSync("node", [f], { encoding: "utf8" }); best = Math.min(best, performance.now() - s); out = r.stdout + r.stderr.slice(0, 300); } return [best, out]; };
+const e = path.join(ROOT, "build/out/empty.mjs"); fs.writeFileSync(e, ""); const [base] = t(e);
+for (const n of process.argv.slice(2)) { const src = path.join(ROOT, "bench", n + ".rs"), out = path.join(ROOT, "build/bench", n + ".js"); const c = compileJs(src, out); if (c.kind !== "ok") { console.log(n, c.err.slice(0, 400)); continue; } const [a, o] = t(out), [h] = t(path.join(ROOT, "bench", n + ".js")); console.log(n, (a - base).toFixed(0) + "ms", "handwritten", (h - base).toFixed(0) + "ms", ((a - base) / (h - base)).toFixed(1) + "x", oracle(src).out === o ? "" : "OUTPUT DIFFERS " + o); }

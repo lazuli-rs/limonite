@@ -1,0 +1,7 @@
+<!doctype html><body><div id=r></div><div id=main></div><script type=module src=/solid1.js></script><script type="module">
+const w=ms=>new Promise(r=>setTimeout(r,ms));
+for(let i=0;i<100&&!document.querySelector("button");i++)await w(30);
+const b=document.querySelector("button");for(let i=0;i<7;i++){b.click();await w(20)}
+const inp=document.querySelector("input");const s=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set;s.call(inp,"hi");inp.dispatchEvent(new Event("input",{bubbles:true}));await w(100);
+document.title="RES "+document.querySelectorAll("h2").length+" | "+document.querySelector("p").textContent+" | "+(document.querySelector("em")?.textContent)+" | "+[...document.querySelector("ul").children].map(x=>x.textContent).join(";");
+</script>

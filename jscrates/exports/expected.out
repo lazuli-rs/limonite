@@ -1,0 +1,28 @@
+module loaded
+5 TypeError: add: a: expected an integer that fits i32, got a number (2.5) TypeError: add: a: expected an integer that fits i32, got a string (2) TypeError: add: b: expected an integer that fits i32, got undefined
+hello, world TypeError: greet: name: expected a string, got a number (5)
+4.5 Error: invalid float literal
+42n 0n TypeError: double: x: expected a BigInt that fits u64, got a number (21) TypeError: double: x: expected a BigInt that fits u64, got a bigint (-1)
+6.5 TypeError: sum: xs: expected a Float64Array, got an array
+<7> undefined undefined
+Uint8Array(4) [ 0, 1, 2, 3 ]
+observer saw 2 and get() says 2
+2 1 true
+Error: observer failed b
+5 3 4 7 p
+3 2 moved TypeError: Cannot set property id of #<Point> which has only a getter TypeError: Point.x: value: expected a number, got a string (1)
+0 origin
+4 TypeError: Point.prototype.plus: other: expected a Point, got an object TypeError: Point.prototype.plus: other: expected a Point, got a Signal
+TypeError: new Point: y: expected a number, got undefined TypeError: Signal.prototype.get: this: expected a Signal, got an object
+Float64Array(2) [ 3, 2 ] TypeError: Point.prototype.length: this: this Point was moved into Rust earlier (by a method that takes it by value, or [Symbol.dispose]), so it is no longer usable
+42 1 rejected: later failed
+AppError Color Counter Guard Point Signal add boom bytes createSignal describe double from_glob greet later later_err next_color parse_number sum version
+reactive 0.1 9 1 false
+5 Blue 0 6 TypeError: next_color: c: expected a Color (0, 5, 6), got a number (1)
+function undefined function
+dropped g1
+TypeError: Guard.prototype[Symbol.dispose]: this: this Guard was moved into Rust earlier (by a method that takes it by value, or [Symbol.dispose]), so it is no longer usable
+onRustPoisoned: index out of bounds: the len is 1 but the index is 5
+1 RustPanic: panicked at src/lib.rs:93:51:
+RustPoisoned: Rust code panicked earlier, so it does not run again:
+function true AppError

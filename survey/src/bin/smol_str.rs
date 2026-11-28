@@ -1,0 +1,1 @@
+use smol_str::{SmolStr, format_smolstr}; fn main() { for s in ["", "short", "a much longer string than the inline limit", "é"] { let a = SmolStr::new(s); println!("{a} {} {} {}", a.len(), a == s, a.is_heap_allocated()); } println!("{} {:?}", format_smolstr!("{}-{}", 1, 2), SmolStr::new("x").cmp(&SmolStr::new("y"))); }

@@ -1,0 +1,1 @@
+use base64::{engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD}, Engine}; fn main() { for s in ["", "f", "fo", "foobar", "héllo ✓"] { let e = STANDARD.encode(s); println!("{e} {} {:?}", URL_SAFE_NO_PAD.encode(s), String::from_utf8(STANDARD.decode(&e).unwrap())); } println!("{:?}", STANDARD.decode("a$b=").is_err()); }

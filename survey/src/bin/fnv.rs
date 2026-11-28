@@ -1,0 +1,1 @@
+use fnv::{FnvHashMap, FnvHasher}; use std::hash::Hasher; fn main() { let mut h = FnvHasher::default(); h.write(b"hello"); println!("{:x}", h.finish()); let mut m: FnvHashMap<&str, i32> = FnvHashMap::default(); m.insert("a", 1); *m.entry("a").or_insert(0) += 4; println!("{:?}", m.get("a")); }

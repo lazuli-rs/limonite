@@ -1,0 +1,1 @@
+use std::collections::BTreeMap; lazy_static::lazy_static! { static ref M: BTreeMap<u32, &'static str> = { println!("init"); [(1, "one"), (2, "two")].into() }; } fn main() { println!("start"); println!("{:?} {}", M.get(&2), M.len()); println!("{:?}", M.get(&3)); }

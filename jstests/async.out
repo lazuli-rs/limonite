@@ -1,0 +1,23 @@
+main start
+slow start
+fast start
+both started
+main end
+microtask
+fast woke after 10
+fast done
+slow woke after 30
+slow done
+total 42, 7 lines logged
+err nope
+after first await
+drop b
+end of drops
+drop a
+intruder: busy
+cell 2
+panic rejected: panicked at jstests/async.rs:80:16:
+too big: 5
+2
+[1, 2] x3
+"s" x1

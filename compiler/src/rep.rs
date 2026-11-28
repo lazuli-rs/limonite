@@ -1,0 +1,370 @@
+//! How each Rust type is represented in JavaScript.
+use crate::cg::Cx;
+use crate::overlay;
+use rustc_abi::{FIRST_VARIANT, FieldIdx, VariantIdx};
+use rustc_hir::def_id::DefId;
+use rustc_middle::ty::{self, Ty, TyCtxt};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind<'tcx> {
+    Void,
+    Bool,
+    /// bits, signed, is_float
+    Num(u8, bool, bool),
+    /// bits, signed
+    Big(u8, bool),
+    /// `&T` where T is immutable and held in a plain JS value: the value itself
+    RefVal(Ty<'tcx>),
+    /// reference or Box to a sized type: the object itself for aggregates, otherwise something with `$v`
+    Ref(Ty<'tcx>),
+    /// raw pointer: may be an object, an element pointer, an address, or null
+    Raw(Ty<'tcx>),
+    Slice(Ty<'tcx>),
+    Dyn,
+    Fn,
+    Struct,
+    /// a struct with one field that holds a value: that field
+    New(FieldIdx, Ty<'tcx>),
+    Arr(Ty<'tcx>, u64),
+    EnumNum,
+    /// payload | null
+    EnumOpt { some: VariantIdx, field: FieldIdx, ty: Ty<'tcx> },
+    /// `Result<T, E>` whose `Ok` value can never be a `$Err`: `Ok(v)` is `v` itself, `Err(e)` is `new $Err(e)` (rt.js),
+    /// told apart with `instanceof $Err`. `ok` is the plain variant; the other one's value is the `$Err`'s field `e`.
+    EnumErr { ok: VariantIdx, okf: FieldIdx, okty: Ty<'tcx>, errf: FieldIdx, errty: Ty<'tcx> },
+    EnumClass,
+    Vec(Ty<'tcx>),
+    SliceIter(Ty<'tcx>),
+    /// fmt::Arguments: a JS string
+    Args,
+    /// fmt::rt::Argument
+    Arg,
+    Unsupported(String),
+}
+use Kind::*;
+
+impl<'tcx> Kind<'tcx> {
+    /// Has JS identity, so a reference to it is the object itself.
+    pub fn indirect(&self) -> bool { matches!(self, Struct | Arr(..) | EnumClass | Vec(_) | SliceIter(_)) }
+}
+
+fn is_path(tcx: TyCtxt<'_>, d: DefId, name: &str) -> bool { tcx.opt_item_name(d).is_some_and(|n| name.ends_with(n.as_str())) && overlay::path(tcx, d) == name }
+
+impl<'tcx> Cx<'tcx> {
+    pub fn kind(&self, t: Ty<'tcx>) -> Kind<'tcx> {
+        if let Some(k) = self.kinds.borrow().get(&t) { return k.clone() }
+        // a `Result` asked about while deciding its own kind: the class, which it will then be (err_kind)
+        let again = { let mut d = self.deciding.borrow_mut(); match d.iter_mut().find(|x| x.0 == t) { Some(x) => { x.1 = true; true } None => false } };
+        if again { return EnumClass }
+        let k = self.kind_new(t);
+        self.kinds.borrow_mut().insert(t, k.clone());
+        k
+    }
+    pub fn layout(&self, t: Ty<'tcx>) -> ty::layout::TyAndLayout<'tcx> {
+        self.tcx.layout_of(self.env.as_query_input(t)).unwrap_or_else(|e| panic!("layout of {t}: {e:?}"))
+    }
+    /// Nothing needs to be stored. Decided from the layout, so it never recurses through a pointer.
+    pub fn void(&self, t: Ty<'tcx>) -> bool {
+        if let Some(v) = self.voids.borrow().get(&t) { return *v }
+        // assumed while looking through recursive types
+        self.voids.borrow_mut().insert(t, false);
+        let z = |t: Ty<'tcx>| self.sized(t) && self.layout(t).is_zst() && !matches!(t.kind(), ty::Array(..));
+        let v = match t.kind() {
+            ty::Never | ty::FnDef(..) => true,
+            ty::Ref(_, i, _) => self.sized(*i) && self.void(*i),
+            ty::Adt(a, args) if a.is_box() => { let i = args.types().next().unwrap(); self.sized(i) && self.void(i) }
+            ty::Adt(a, _) if a.is_enum() => z(t) || (a.variants().len() == 1 && self.fields(t, FIRST_VARIANT).iter().all(|f| self.void(f.1))),
+            ty::Adt(..) | ty::Tuple(_) | ty::Closure(..) | ty::CoroutineClosure(..) => z(t) || (self.sized(t) && self.fields(t, FIRST_VARIANT).iter().all(|f| self.void(f.1))),
+            _ => false,
+        };
+        self.voids.borrow_mut().insert(t, v);
+        v
+    }
+    pub fn sized(&self, t: Ty<'tcx>) -> bool { t.is_sized(self.tcx, self.env) }
+    pub fn copyable(&self, t: Ty<'tcx>) -> bool { self.tcx.type_is_copy_modulo_regions(self.env, t) }
+    pub fn field_ty(&self, f: &ty::FieldDef, args: ty::GenericArgs<'tcx>) -> Ty<'tcx> {
+        self.tcx.normalize_erasing_regions(self.env, f.ty(self.tcx, args))
+    }
+    /// (name, type) of each field of a struct-like type or an enum variant.
+    pub fn fields(&self, t: Ty<'tcx>, v: VariantIdx) -> std::vec::Vec<(String, Ty<'tcx>)> {
+        match t.kind() {
+            ty::Adt(a, args) => a.variant(v).fields.iter().map(|f| { let n = f.name.to_string(); (if n.as_bytes()[0].is_ascii_digit() { format!("_{n}") } else { n }, self.field_ty(f, *args)) }).collect(),
+            ty::Tuple(ts) => ts.iter().enumerate().map(|(i, t)| (format!("_{i}"), t)).collect(),
+            ty::Closure(d, args) => {
+                let names = self.tcx.closure_saved_names_of_captured_variables(*d);
+                args.as_closure().upvar_tys().iter().enumerate().map(|(i, t)| {
+                    let n = names.get(FieldIdx::from_usize(i)).map(|s| s.to_string()).unwrap_or_default();
+                    (ident(clean(n.strip_prefix("_ref__").unwrap_or(&n), i)), t)
+                }).collect()
+            }
+            ty::CoroutineClosure(d, args) => {
+                let names = self.tcx.closure_saved_names_of_captured_variables(*d);
+                args.as_coroutine_closure().upvar_tys().iter().enumerate().map(|(i, t)| {
+                    let n = names.get(FieldIdx::from_usize(i)).map(|s| s.to_string()).unwrap_or_default();
+                    (ident(clean(n.strip_prefix("_ref__").unwrap_or(&n), i)), t)
+                }).collect()
+            }
+            // the locals saved in one state of a coroutine (its upvars are `coro_upvars`)
+            ty::Coroutine(d, args) => {
+                let Ok(lay) = self.tcx.coroutine_layout(*d, *args) else { return vec![] };
+                let Some(locals) = lay.variant_fields.get(v) else { return vec![] };
+                let names = self.coro_names(t);
+                locals.iter().map(|k| {
+                    let ft = ty::EarlyBinder::bind(self.tcx, lay.field_tys[*k].ty).instantiate(self.tcx, *args).skip_norm_wip();
+                    (names[k.as_usize()].clone(), self.tcx.normalize_erasing_regions(self.env, ty::Unnormalized::new_wip(ft)))
+                }).collect()
+            }
+            _ => vec![],
+        }
+    }
+    /// The values a coroutine was made from: the async fn's arguments, or what the async block captures.
+    pub fn coro_upvars(&self, t: Ty<'tcx>) -> std::vec::Vec<(String, Ty<'tcx>)> {
+        let ty::Coroutine(d, args) = t.kind() else { return vec![] };
+        let names = self.tcx.closure_saved_names_of_captured_variables(*d);
+        args.as_coroutine().upvar_tys().iter().enumerate().map(|(i, ut)| {
+            let n = names.get(FieldIdx::from_usize(i)).map(|s| s.to_string()).unwrap_or_default();
+            (ident(clean(n.strip_prefix("_ref__").unwrap_or(&n), i)), ut)
+        }).collect()
+    }
+    /// A name for each saved local of a coroutine: the Rust variable's when there is one and it is not taken
+    pub fn coro_names(&self, t: Ty<'tcx>) -> std::vec::Vec<String> {
+        let ty::Coroutine(d, args) = t.kind() else { return vec![] };
+        let Ok(lay) = self.tcx.coroutine_layout(*d, *args) else { return vec![] };
+        let mut used: std::vec::Vec<String> = self.coro_upvars(t).into_iter().map(|u| u.0).collect();
+        used.push("$tag".into());
+        let mut out = vec![];
+        for (k, f) in lay.field_tys.iter_enumerated() {
+            let base = f.debuginfo_name.map(|s| clean(&s.to_string(), k.as_usize())).filter(|s| !s.is_empty() && !s.as_bytes()[0].is_ascii_digit()).unwrap_or_else(|| format!("s{}", k.as_usize()));
+            let name = if used.contains(&base) { format!("{base}${}", k.as_usize()) } else { base };
+            used.push(name.clone());
+            out.push(name);
+        }
+        out
+    }
+    pub fn nullish(&self, t: Ty<'tcx>) -> bool {
+        match self.kind(t) {
+            Void | EnumOpt { .. } => true,
+            // null when its Ok value is
+            EnumErr { okty, .. } => self.nullish(okty),
+            RefVal(t) | New(_, t) if !self.is_nonnull(t) && !matches!(t.kind(), ty::Adt(a, _) if self.nn_adt(a.did())) => self.nullish(t) && !matches!(t.kind(), ty::Pat(..)),
+            Raw(_) => !matches!(t.kind(), ty::Pat(..)),
+            _ => false,
+        }
+    }
+    fn nn_adt(&self, d: DefId) -> bool { is_path(self.tcx, d, "core::ptr::non_null::NonNull") || is_path(self.tcx, d, "core::ptr::unique::Unique") }
+    fn is_nonnull(&self, t: Ty<'tcx>) -> bool { match t.kind() { ty::Adt(a, _) => self.nn_adt(a.did()) || a.is_box(), ty::Pat(b, _) => b.is_raw_ptr(), _ => false } }
+
+    fn ptr_kind(&self, inner: Ty<'tcx>, mode: u8) -> Kind<'tcx> {
+        // mode 0: &T, 1: &mut T or Box<T>, 2: raw
+        let tail = self.tcx.struct_tail_for_codegen(inner, self.env);
+        match tail.kind() {
+            ty::Slice(e) => if self.newtype_tail(inner) { Slice(*e) } else if mode == 2 { Raw(inner) } else { Ref(inner) },
+            ty::Str => if self.newtype_tail(inner) { Slice(self.tcx.types.u8) } else if mode == 2 { Raw(inner) } else { Ref(inner) },
+            ty::Dynamic(..) => Dyn,
+            _ if mode == 2 => Raw(inner),
+            _ => {
+                if self.void(Ty::new_imm_ref(self.tcx, self.tcx.lifetimes.re_erased, inner)) { return Void }
+                if mode == 1 { return Ref(inner) }
+                let k = self.kind(inner);
+                let _ = k;
+                if mode == 0 && !self.ind(inner) && !self.is_slot(inner) && inner.is_freeze(self.tcx, self.env) { return RefVal(inner) }
+                Ref(inner)
+            }
+        }
+    }
+    /// Is an unsized struct just a wrapper around its tail?
+    pub fn newtype_tail(&self, t: Ty<'tcx>) -> bool {
+        match t.kind() {
+            ty::Slice(_) | ty::Str | ty::Dynamic(..) => true,
+            ty::Adt(a, args) if a.is_struct() => {
+                let fs = &a.non_enum_variant().fields; let n = fs.len();
+                n > 0 && fs.iter().take(n - 1).all(|f| self.void(self.field_ty(f, *args))) && self.newtype_tail(self.field_ty(fs.iter().last().unwrap(), *args))
+            }
+            _ => false,
+        }
+    }
+    /// MaybeUninit somewhere at the top: the place may hold nothing.
+    pub fn is_slot(&self, t: Ty<'tcx>) -> bool {
+        match t.kind() { ty::Adt(a, _) if a.is_union() => matches!(self.kind(t), New(..)), _ => match self.kind(t) { New(_, t) => self.is_slot(t), _ => false } }
+    }
+
+    fn kind_new(&self, t: Ty<'tcx>) -> Kind<'tcx> {
+        let tcx = self.tcx;
+        if self.sized(t) && self.void(t) { return Void }
+        match t.kind() {
+            ty::Bool => Bool,
+            ty::Char => Num(32, false, false),
+            ty::Int(i) => { let b = i.bit_width().unwrap_or(32) as u8; if b > 32 { Big(b, true) } else { Num(b, true, false) } }
+            ty::Uint(i) => { let b = i.bit_width().unwrap_or(32) as u8; if b > 32 { Big(b, false) } else { Num(b, false, false) } }
+            ty::Float(f) => match f.bit_width() { 32 => Num(32, true, true), 64 => Num(64, true, true), n => Unsupported(format!("f{n}")) },
+            ty::Never | ty::FnDef(..) => Void,
+            ty::FnPtr(..) => Fn,
+            ty::Pat(b, _) => self.kind(*b),
+            ty::Ref(_, i, m) => self.ptr_kind(*i, if m.is_mut() { 1 } else { 0 }),
+            ty::RawPtr(i, _) => self.ptr_kind(*i, 2),
+            ty::Array(e, n) => Arr(*e, n.try_to_target_usize(tcx).unwrap_or(0)),
+            ty::Slice(_) | ty::Str | ty::Dynamic(..) => Unsupported(format!("unsized {t}")),
+            // an async closure (`async |x| ..`) is, like a closure, what it captures
+            ty::Tuple(_) | ty::Closure(..) | ty::CoroutineClosure(..) => self.struct_kind(t, FIRST_VARIANT),
+            ty::Adt(a, args) => {
+                let p = if a.did().is_local() { String::new() } else { overlay::path(tcx, a.did()) };
+                match p.as_str() {
+                    "alloc::boxed::Box" => return self.ptr_kind(args.types().next().unwrap(), 1),
+                    "alloc::vec::Vec" | "alloc::raw_vec::RawVec" => return Vec(args.types().next().unwrap()),
+                    "core::slice::iter::Iter" | "core::slice::iter::IterMut" | "alloc::vec::into_iter::IntoIter" | "core::array::iter::IntoIter" => return SliceIter(args.types().next().unwrap()),
+                    "core::fmt::Arguments" => return Args,
+                    "core::fmt::rt::Argument" => return Arg,
+                    _ => {}
+                }
+                if !self.sized(t) { return Struct }
+                if let Some(n) = self.flat_array(t) { return Arr(args.types().next().unwrap(), n) }
+                if a.is_enum() { return self.enum_kind(t, *a, *args) }
+                self.struct_kind(t, FIRST_VARIANT)
+            }
+            // an `async fn`, `async {}` or generator: an object of its own class, with the state in `$tag`
+            ty::Coroutine(..) => EnumClass,
+            _ => Unsupported(format!("type {t}")),
+        }
+    }
+    /// generic-array builds `GenericArray<T, N>` as a tree of `#[repr(C)]` structs and uses it only as `[T; N]`
+    /// (through pointer casts), so for numbers it is represented as that array. Its fields are views onto parts of it.
+    pub fn flat_array(&self, t: Ty<'tcx>) -> Option<u64> {
+        let ty::Adt(a, args) = t.kind() else { return None };
+        if a.did().is_local() || self.tcx.crate_name(a.did().krate).as_str() != "generic_array" { return None }
+        let name = self.tcx.item_name(a.did());
+        if !matches!(name.as_str(), "GenericArray" | "GenericArrayImplEven" | "GenericArrayImplOdd") { return None }
+        let e = args.types().next()?;
+        if !matches!(self.kind(e), Num(..) | Big(..) | Bool) { return None }
+        let (sz, es) = (self.layout(t).size.bytes(), self.layout(e).size.bytes());
+        if es == 0 || sz % es != 0 { return None }
+        Some(sz / es)
+    }
+    /// A union whose fields are all numbers or arrays of numbers (ppv-lite86's vec128_storage): it is its bytes, a
+    /// Uint8Array, and each field is a typed view onto them, so writing one field and reading another reinterprets bits.
+    pub fn byte_union(&self, t: Ty<'tcx>) -> bool {
+        if !t.is_union() || !self.sized(t) || self.layout(t).size.bytes() == 0 { return false }
+        let fs = self.fields(t, FIRST_VARIANT);
+        // two or more real fields; MaybeUninit (`uninit: ()` and the value) stays as it is
+        fs.len() >= 2 && fs.iter().all(|(_, f)| matches!(self.kind(self.peel(*f)), Num(..) | Big(..)) || matches!(self.kind(self.peel(*f)), Arr(e, _) if self.storage(e) != "Array" && matches!(self.kind(e), Num(..) | Big(..))))
+    }
+    fn struct_kind(&self, t: Ty<'tcx>, v: VariantIdx) -> Kind<'tcx> {
+        let fs = self.fields(t, v);
+        let live: std::vec::Vec<_> = fs.iter().enumerate().filter(|(_, f)| !self.void_or_unsized(f.1)).collect();
+        match live.as_slice() {
+            [] => Void,
+            // a one-field struct in the program itself stays a class, because its field has a name worth keeping
+            [(_, f)] if matches!(t.kind(), ty::Adt(a, _) if a.did().is_local() && a.is_struct() && !a.repr().transparent()) && !f.0.starts_with('_') => Struct,
+            [(i, f)] => New(FieldIdx::from_usize(*i), f.1),
+            // a union keeps each field separately, which is only right if the field read is the field last written
+            _ if self.byte_union(t) => Arr(self.tcx.types.u8, self.layout(t).size.bytes()),
+            _ => if t.is_union() && live.iter().all(|(_, f)| matches!(self.kind(self.peel(f.1)), Bool | Num(..) | Big(..)) || matches!(self.kind(self.peel(f.1)), Arr(e, _) if self.storage(e) != "Array")) && live.iter().all(|(_, f)| self.layout(f.1).size == self.layout(live[0].1.1).size) { Unsupported(format!("union {t} used to reinterpret bits")) } else { Struct },
+        }
+    }
+    fn void_or_unsized(&self, t: Ty<'tcx>) -> bool { self.sized(t) && self.void(t) }
+    /// Is field `i` the only field of struct `t` that holds anything, so that `t` is kept as that field (struct_kind's
+    /// `New`)? Asked of unsized structs too (`core::error::Request`, a wrapper of `Tagged<dyn Erased>`).
+    pub fn newtype_field(&self, t: Ty<'tcx>, i: usize) -> bool {
+        let ty::Adt(a, _) = t.kind() else { return false };
+        if !a.is_struct() { return false }
+        let fs = self.fields(t, FIRST_VARIANT);
+        let live: std::vec::Vec<_> = fs.iter().enumerate().filter(|(_, f)| !self.void_or_unsized(f.1)).collect();
+        match live.as_slice() {
+            [(_, f)] if a.did().is_local() && !a.repr().transparent() && !f.0.starts_with('_') => false,
+            [(j, _)] => *j == i,
+            _ => false,
+        }
+    }
+    fn enum_kind(&self, t: Ty<'tcx>, a: ty::AdtDef<'tcx>, _args: ty::GenericArgs<'tcx>) -> Kind<'tcx> {
+        let n = a.variants().len();
+        if n == 0 { return Void }
+        let live: std::vec::Vec<std::vec::Vec<(FieldIdx, Ty<'tcx>)>> = a.variants().indices().map(|v| self.fields_live(t, v)).collect();
+        if live.iter().all(|f| f.is_empty()) { return if n == 1 { Void } else { EnumNum } }
+        if n == 1 { return if live[0].len() == 1 { New(live[0][0].0, live[0][0].1) } else { Struct } }
+        if n == 2 {
+            let e = live.iter().position(|f| f.is_empty());
+            if let Some(e) = e { let s = 1 - e; if live[s].len() == 1 && !self.nullish(live[s][0].1) { return EnumOpt { some: VariantIdx::from_usize(s), field: live[s][0].0, ty: live[s][0].1 } } }
+            if live[0].len() == 1 && live[1].len() == 1 && is_path(self.tcx, a.did(), "core::result::Result") && std::env::var_os("JS_RESULT_CLASS").is_none() {
+                return self.err_kind(t, &live)
+            }
+        }
+        EnumClass
+    }
+    /// `Result<T, E>` as `T | $Err`, unless a `T` value can be a `$Err` (`may_be_err`). Deciding looks at `T`'s
+    /// kind, which may come back to this type (`struct T(&'static Result<T, E>)`): then the answer is the class, and
+    /// the kinds worked out on the way, which saw the class, stay right.
+    fn err_kind(&self, t: Ty<'tcx>, live: &[std::vec::Vec<(FieldIdx, Ty<'tcx>)>]) -> Kind<'tcx> {
+        self.deciding.borrow_mut().push((t, false));
+        let plain = !self.may_be_err(live[0][0].1);
+        let (_, cyclic) = self.deciding.borrow_mut().pop().unwrap();
+        if cyclic || !plain { return EnumClass }
+        // a Copy Result is copied by rt.js's generic copies too (arrays, `[x; N]`, copy_nonoverlapping), which clone any
+        // object with a `$clone`: right for an Ok value it owns, wrong for one it only points at
+        if self.copyable(t) && self.lent(live[0][0].1) { return EnumClass }
+        EnumErr { ok: VariantIdx::from_usize(0), okf: live[0][0].0, okty: live[0][0].1, errf: live[1][0].0, errty: live[1][0].1 }
+    }
+    /// Could a value of this type be a `$Err` (so that `Result<this, E>` cannot use `instanceof $Err`)? Yes for a
+    /// `Result` kept that way, and anything that is it (a newtype, `&Result` passed as its value, `Option<Result>` as
+    /// `Result | null`); yes for a raw pointer, which may hold any JS value (`port::js::Js`, a Rust value as a JS
+    /// value); no for everything else, which is a primitive or an object of another class.
+    /// A pointer to exactly `dyn Fn(..)` (0) or `dyn FnMut(..)` (1), auto traits aside: a JS function calling that
+    /// slot (rt.js `$fnDyn`), which is also a trait object (`.p`, `.vt`) to everything else. Not `dyn FnOnce`, whose
+    /// call consumes the box.
+    pub fn fn_dyn(&self, t: Ty<'tcx>) -> Option<u32> {
+        if std::env::var_os("JS_DYN_FN_OBJECT").is_some() { return None }
+        let t = match t.kind() { ty::Pat(b, _) => *b, _ => t };
+        let inner = match t.kind() { ty::Adt(a, args) if a.is_box() => args.type_at(0), _ => t.builtin_deref(true)? };
+        self.fn_dyn_pointee(inner)
+    }
+    /// `dyn Fn(..)` (0) or `dyn FnMut(..)` (1) itself
+    pub fn fn_dyn_pointee(&self, inner: Ty<'tcx>) -> Option<u32> {
+        let ty::Dynamic(preds, ..) = inner.kind() else { return None };
+        let d = preds.principal_def_id()?;
+        let li = self.tcx.lang_items();
+        if Some(d) == li.fn_trait() { Some(0) } else if Some(d) == li.fn_mut_trait() { Some(1) } else { None }
+    }
+    /// Is this value, or something in it, an object it points at rather than owns (`&Point` is the Point)?
+    fn lent(&self, t: Ty<'tcx>) -> bool {
+        match self.kind(t) {
+            Ref(i) => self.ind(i),
+            RefVal(i) => !matches!(self.kind(self.peel(i)), Bool | Num(..) | Big(..) | EnumNum | Fn | Void),
+            New(_, i) => self.lent(i),
+            EnumOpt { ty, .. } => self.lent(ty),
+            _ => false,
+        }
+    }
+    pub fn may_be_err(&self, t: Ty<'tcx>) -> bool {
+        match self.kind(t) {
+            EnumErr { .. } | Raw(_) | Unsupported(_) => true,
+            New(_, i) | RefVal(i) => self.may_be_err(i),
+            EnumOpt { ty, .. } => self.may_be_err(ty),
+            _ => false,
+        }
+    }
+    /// Fields that hold a value. Recursive types are behind a pointer, so this ends.
+    fn fields_live(&self, t: Ty<'tcx>, v: VariantIdx) -> std::vec::Vec<(FieldIdx, Ty<'tcx>)> {
+        self.fields(t, v).into_iter().enumerate().filter(|(_, f)| !self.void(f.1)).map(|(i, f)| (FieldIdx::from_usize(i), f.1)).collect()
+    }
+
+    /// The JS array class that stores elements of this type; "Array" for anything that is not a plain number.
+    pub fn storage(&self, t: Ty<'tcx>) -> &'static str {
+        match self.kind(t) {
+            Num(8, false, _) => "Uint8Array", Num(8, true, _) => "Int8Array", Num(16, false, _) => "Uint16Array", Num(16, true, _) => "Int16Array",
+            Num(32, false, _) => "Uint32Array", Num(32, true, false) => "Int32Array", Num(32, true, true) => "Float32Array", Num(64, ..) => "Float64Array",
+            Big(64, true) => "BigInt64Array", Big(64, false) => "BigUint64Array",
+            New(_, t) => self.storage(t),
+            EnumNum => match self.layout(t).size.bytes() { 1 => "Int8Array", 2 => "Int16Array", _ => "Int32Array" },
+            _ => "Array",
+        }
+    }
+    /// Has JS identity, looking through newtypes.
+    pub fn ind(&self, t: Ty<'tcx>) -> bool { self.kind(self.peel(t)).indirect() }
+    /// Resolve newtypes to what is actually stored.
+    pub fn peel(&self, mut t: Ty<'tcx>) -> Ty<'tcx> { while let New(_, i) = self.kind(t) { t = i } t }
+}
+/// A property name that can follow `this.`: a capture of a tuple field is called `0`
+fn ident(c: String) -> String { if c.is_empty() || c.as_bytes()[0].is_ascii_digit() { format!("_{c}") } else { c } }
+pub fn clean(n: &str, i: usize) -> String {
+    let s: String = n.chars().map(|c| if c.is_alphanumeric() || c == '_' || c == '$' { c } else { '_' }).collect();
+    let s = s.trim_matches('_').to_string();
+    if s.is_empty() { format!("c{i}") } else { s }
+}

@@ -1,0 +1,1 @@
+use rustc_hash::{FxHashMap, FxHasher}; use std::hash::{Hash, Hasher}; fn main() { let mut h = FxHasher::default(); "abc".hash(&mut h); 5u32.hash(&mut h); println!("{:x}", h.finish()); let m: FxHashMap<u32, u32> = (0..20).map(|x| (x, x * x)).collect(); println!("{} {:?}", m.len(), m.get(&7)); }

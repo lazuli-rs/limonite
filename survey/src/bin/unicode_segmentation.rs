@@ -1,0 +1,1 @@
+use unicode_segmentation::UnicodeSegmentation; fn main() { let s = "a̐éö̲\r\n👨‍👩‍👧 The quick (\"brown\") fox can't jump 32.3 feet"; println!("{:?}", s.graphemes(true).take(8).collect::<Vec<_>>()); println!("{:?}", s.unicode_words().collect::<Vec<_>>()); println!("{}", s.graphemes(true).count()); }

@@ -1,0 +1,1 @@
+use tinyvec::{array_vec, ArrayVec, TinyVec}; fn main() { let mut a: ArrayVec<[u32; 4]> = array_vec!([u32; 4] => 1, 2); a.push(3); println!("{a:?} {}", a.len()); let mut t: TinyVec<[u8; 2]> = TinyVec::new(); for i in 0..5 { t.push(i) } println!("{t:?} {}", t.is_heap()); t.truncate(2); t.insert(0, 9); println!("{t:?}"); }

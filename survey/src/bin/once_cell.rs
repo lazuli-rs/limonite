@@ -1,0 +1,1 @@
+use once_cell::{sync::Lazy, unsync::OnceCell}; static L: Lazy<Vec<u32>> = Lazy::new(|| { println!("init"); vec![1, 2, 3] }); fn main() { let c = OnceCell::new(); println!("{:?}", c.get()); println!("{} {}", c.get_or_init(|| 5), c.get_or_init(|| 6)); println!("{:?}", c.set(7)); println!("{} {}", L.len(), L[1]); }

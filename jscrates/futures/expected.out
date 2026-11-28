@@ -1,0 +1,9 @@
+main starts
+main returns (0 polls so far)
+twice-woken future polled 2 times
+js saw rejection bad
+resolved Some(7.0)
+js saw 21
+fast got Some(1.0)
+rejected: nope
+slow got Some(2.0)

@@ -1,0 +1,1 @@
+fn main() { let mut b = itoa::Buffer::new(); for n in [0i64, -1, 1234567890123, i64::MIN, i64::MAX] { println!("{}", b.format(n)); } println!("{} {} {}", itoa::Buffer::new().format(255u8), itoa::Buffer::new().format(u128::MAX), itoa::Buffer::new().format(-7i32)); }

@@ -1,0 +1,9 @@
+[package]
+name="h"
+version="0.1.0"
+edition="2021"
+[dependencies]
+boa_engine={version="0.22",features=["annex-b"]}
+[profile.release]
+opt-level=3
+[workspace]

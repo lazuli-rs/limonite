@@ -1,0 +1,9 @@
+// How much does each part cost? Replace its body with a throw and bundle again.
+import fs from "node:fs"; import zlib from "node:zlib"; import path from "node:path"; import esbuild from "../../web/node_modules/esbuild/lib/main.js"; import { ROOT } from "../../harness/lib.mjs";
+const br = (s, dir) => { const f = path.join(ROOT, dir, "ab.js"); fs.writeFileSync(f, s); const b = esbuild.buildSync({ entryPoints: [f], bundle: true, minify: true, format: "esm", write: false, platform: "neutral", logLevel: "error" }).outputFiles[0].contents; return [b.length, zlib.brotliCompressSync(b).length]; };
+const gut = (s, re) => s.replace(new RegExp(`(function (?:${re})\\([^)]*\\) \\{\\n)[\\s\\S]*?\\n\\}\\n`, "g"), "$1  throw 0;\n}\n");
+for (const [name, dir, cuts] of [
+  ["lower_out.js", "build/sz", { "bad-slice panic message": "slice_error_fail_rt", "non-ASCII to_lowercase": "str\\$to_lowercase" }],
+  ["map_int_out.js", "build/sz", { "unused SipHash": "DefaultHasher\\$finish|Hasher\\$write|Sip13Rounds\\$\\w+" }],
+  ["words.js", "output", { "bad-slice panic message": "slice_error_fail_rt", "non-ASCII to_lowercase": "str\\$to_lowercase", "unused SipHash": "DefaultHasher\\$finish|Hasher\\$write|Sip13Rounds\\$\\w+", "sorting": "sort|stable_\\w+\\$?\\d*|create_run\\$?\\d*|driftsort_main\\$?\\d*|quicksort\\$?\\d*", "all four": "slice_error_fail_rt|str\\$to_lowercase|DefaultHasher\\$finish|Hasher\\$write|Sip13Rounds\\$\\w+|sort|stable_\\w+\\$?\\d*|create_run\\$?\\d*|driftsort_main\\$?\\d*|quicksort\\$?\\d*" }],
+]) { const s = fs.readFileSync(path.join(ROOT, dir, name), "utf8"); const base = br(s, dir); console.log(name, base); for (const [k, re] of Object.entries(cuts)) { const g = gut(s, re); const x = br(g, dir); console.log("   without", k.padEnd(26), x, "saves", base[1] - x[1], g === s ? "(nothing matched)" : ""); } }

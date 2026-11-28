@@ -1,0 +1,4 @@
+ok 0
+RustPanic: panicked at src/main.rs:19:21:
+RustPoisoned: Rust code panicked earlier, so it does not run again:
+calls that ran: Err("still borrowed")

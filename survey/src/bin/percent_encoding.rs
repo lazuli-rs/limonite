@@ -1,0 +1,1 @@
+use percent_encoding::*; const S: &AsciiSet = &CONTROLS.add(b' ').add(b'/').add(b'%'); fn main() { let e = utf8_percent_encode("a b/é%", S).to_string(); println!("{e} {}", percent_decode_str(&e).decode_utf8().unwrap()); println!("{}", utf8_percent_encode("x=1&y", NON_ALPHANUMERIC)); }
