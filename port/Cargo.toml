@@ -4,7 +4,10 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "JS built-ins as Rust types: the real ones when compiled to JS by limonite, Rust implementations natively"
-publish = false
+repository = "https://github.com/lazuli-rs/limonite"
+readme = "README.md"
+keywords = ["javascript", "web", "wasm", "promise"]
+categories = ["web-programming", "wasm"]
 
 # (published as limonite-port; code names it `port`)
 [lib]

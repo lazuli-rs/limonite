@@ -5,6 +5,9 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 description = "Limonite's command: builds, runs and tests Rust crates compiled to JavaScript, with a prebuilt backend it downloads once"
 repository = "https://github.com/lazuli-rs/limonite"
+readme = "README.md"
+keywords = ["javascript", "compiler", "wasm", "cli"]
+categories = ["command-line-utilities", "web-programming", "wasm"]
 
 [[bin]]
 name = "limonite"

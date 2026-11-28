@@ -4,7 +4,7 @@
 crates run unchanged and pass their own tests. Code that must be fast goes to WebAssembly in the same build, and
 browser features come as explicit, portable types rather than changes to `std`.
 
-> Early and unreleased: nothing is on crates.io or npm yet. It runs on macOS today.
+> Early: 0.1.0 is the first release. Prebuilt for macOS on Apple silicon and Linux (x86-64, arm64).
 
 ## Why another one
 
@@ -44,7 +44,20 @@ can stay on stable Rust. `std` is compiled with it, with small patches (`patch-s
 
 ## Trying it
 
-You need rustup, Node 20+, and macOS.
+You need rustup and Node.js 22 or later.
+
+```sh
+cargo install limonite-cli
+limonite run          # in a crate of yours: builds target/js/<bin>.js and runs it under Node
+```
+
+The first run installs the pinned nightly through rustup (your projects keep their own toolchain) and downloads the
+prebuilt backend and std for your platform, checked against the checksum built into the command
+([cli/README.md](cli/README.md)). `build` writes `target/js/<bin>.js`, `run` runs it under Node, `test` runs the
+crate's tests compiled to JS, and `size` reports what the output is made of. For portable JS built-ins, depend on
+`port = { package = "limonite-port", version = "0.1" }`; for `#[wasm]` functions, on `limonite-wasm`.
+
+From a checkout instead (to work on Limonite itself):
 
 ```sh
 git clone https://github.com/lazuli-rs/limonite && cd limonite
@@ -55,16 +68,13 @@ cd examples/app && node ../../bin/limonite.mjs run     # a small app using anyho
 
 (It ends with an error on purpose: it shows an `anyhow` error returned from `main`, cause and all.)
 
-In a crate of your own: `node <limonite>/bin/limonite.mjs build` writes `target/js/<bin>.js`; `run` runs it under Node;
-`test` runs the crate's tests compiled to JS; `size` reports what the output is made of.
-
 ## Repository
 
 | | |
 |---|---|
 | `compiler/` | the codegen backend |
 | `runtime/` | the JS runtime the output imports (`rt.js`) |
-| `bin/limonite.mjs` | the command |
+| `bin/limonite.mjs` | the command (`cli/`: `limonite-cli`, which installs a prebuilt one; `release/`: how) |
 | `port/` | portable types: JS built-ins on the web, Rust natively |
 | `crates/` | `limonite-wasm`, and drop-in replacements (wasm-bindgen, js-sys, getrandom, ...) used through `[patch]` |
 | `harness/`, `tests/`, `programs/`, `jscrates/` | the differential tests |
