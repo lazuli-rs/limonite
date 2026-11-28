@@ -378,18 +378,17 @@ mod imp {
         #[link_name = "js:= Object.prototype"] fn obj_proto() -> Js;
         #[link_name = "js:= Array.prototype"] fn arr_proto() -> Js;
         #[link_name = "js:= Array.isArray($0)"] fn is_arr(o: Js) -> bool;
-        #[link_name = "js:= (() => { try { return Reflect.get($0, $1, $2); } catch (e) { return ((b) => ((globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).add(b), b))({ \"@port/throw\": e }); } })()"] fn r_get(o: Js, k: Js, r: Js) -> Js;
-        #[link_name = "js:= (() => { try { return Reflect.set($0, $1, $2, $3); } catch (e) { return ((b) => ((globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).add(b), b))({ \"@port/throw\": e }); } })()"] fn r_set(o: Js, k: Js, v: Js, r: Js) -> Js;
-        #[link_name = "js:= (() => { try { return Reflect.has($0, $1); } catch (e) { return ((b) => ((globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).add(b), b))({ \"@port/throw\": e }); } })()"] fn r_has(o: Js, k: Js) -> Js;
-        #[link_name = "js:= (() => { try { return Reflect.deleteProperty($0, $1); } catch (e) { return ((b) => ((globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).add(b), b))({ \"@port/throw\": e }); } })()"] fn r_delete(o: Js, k: Js) -> Js;
-        #[link_name = "js:= (() => { try { return Reflect.ownKeys($0); } catch (e) { return ((b) => ((globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).add(b), b))({ \"@port/throw\": e }); } })()"] fn r_own_keys(o: Js) -> Js;
-        #[link_name = "js:= (() => { try { return Reflect.getOwnPropertyDescriptor($0, $1); } catch (e) { return ((b) => ((globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).add(b), b))({ \"@port/throw\": e }); } })()"] fn r_gopd(o: Js, k: Js) -> Js;
-        #[link_name = "js:= (() => { try { return Reflect.defineProperty($0, $1, $2); } catch (e) { return ((b) => ((globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).add(b), b))({ \"@port/throw\": e }); } })()"] fn r_define(o: Js, k: Js, d: Js) -> Js;
-        #[link_name = "js:= (() => { try { return Reflect.getPrototypeOf($0); } catch (e) { return ((b) => ((globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).add(b), b))({ \"@port/throw\": e }); } })()"] fn r_proto(o: Js) -> Js;
-        #[link_name = "js:= (() => { try { return Reflect.setPrototypeOf($0, $1); } catch (e) { return ((b) => ((globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).add(b), b))({ \"@port/throw\": e }); } })()"] fn r_set_proto(o: Js, p: Js) -> Js;
-        #[link_name = "js:= (() => { try { return Reflect.preventExtensions($0); } catch (e) { return ((b) => ((globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).add(b), b))({ \"@port/throw\": e }); } })()"] fn r_prevent(o: Js) -> Js;
+        #[link_name = "js:= $0(Reflect.get, $1, $2, $3)"] fn r_get_in(t: Js, o: Js, k: Js, r: Js) -> Js;
+        #[link_name = "js:= $0(Reflect.set, $1, $2, $3, $4)"] fn r_set_in(t: Js, o: Js, k: Js, v: Js, r: Js) -> Js;
+        #[link_name = "js:= $0(Reflect.has, $1, $2)"] fn r_has_in(t: Js, o: Js, k: Js) -> Js;
+        #[link_name = "js:= $0(Reflect.deleteProperty, $1, $2)"] fn r_delete_in(t: Js, o: Js, k: Js) -> Js;
+        #[link_name = "js:= $0(Reflect.ownKeys, $1)"] fn r_own_keys_in(t: Js, o: Js) -> Js;
+        #[link_name = "js:= $0(Reflect.getOwnPropertyDescriptor, $1, $2)"] fn r_gopd_in(t: Js, o: Js, k: Js) -> Js;
+        #[link_name = "js:= $0(Reflect.defineProperty, $1, $2, $3)"] fn r_define_in(t: Js, o: Js, k: Js, d: Js) -> Js;
+        #[link_name = "js:= $0(Reflect.getPrototypeOf, $1)"] fn r_proto_in(t: Js, o: Js) -> Js;
+        #[link_name = "js:= $0(Reflect.setPrototypeOf, $1, $2)"] fn r_set_proto_in(t: Js, o: Js, p: Js) -> Js;
+        #[link_name = "js:= $0(Reflect.preventExtensions, $1)"] fn r_prevent_in(t: Js, o: Js) -> Js;
         #[link_name = "js:= Reflect.isExtensible($0)"] fn r_is_ext(o: Js) -> bool;
-        #[link_name = "js:= $0 !== null && typeof $0 === \"object\" && (globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).has($0)"] fn threw(r: Js) -> bool;
         #[link_name = "js:= $0[\"@port/throw\"]"] fn thrown(r: Js) -> Js;
         #[link_name = "js:= !!$0"] fn truthy(v: Js) -> bool;
         #[link_name = "js:= $0.length"] fn len(a: Js) -> usize;
@@ -400,7 +399,7 @@ mod imp {
         #[link_name = "js:= $1 in $0"] fn has_prop(o: Js, k: &str) -> bool;
         #[link_name = "js:= (($0)[$1] = $2, undefined)"] fn put(o: Js, k: &str, v: Js);
     }
-    fn res(r: Js) -> R<Js> { if unsafe { threw(r) } { Err(thrown_from_js(unsafe { thrown(r) })) } else { Ok(r) } }
+    fn res(r: Js) -> R<Js> { if unsafe { crate::js::threw(r) } { Err(thrown_from_js(unsafe { thrown(r) })) } else { Ok(r) } }
 
     /// A JS symbol
     #[derive(Clone, Copy)]
@@ -467,16 +466,16 @@ mod imp {
         pub fn is_array(&self) -> bool { unsafe { is_arr(self.0) } }
         /// (a JS proxy cannot be told apart from its target, by design)
         pub fn is_proxy(&self) -> bool { false }
-        pub fn get_with(&self, key: &PropertyKey, receiver: &Value) -> R<Value> { res(unsafe { r_get(self.0, key.0, value_to_js(receiver)) }).map(value_from_js) }
-        pub fn set_with(&self, key: &PropertyKey, value: Value, receiver: &Value) -> R<bool> { res(unsafe { r_set(self.0, key.0, value_to_js(&value), value_to_js(receiver)) }).map(|r| unsafe { truthy(r) }) }
-        pub fn has(&self, key: &PropertyKey) -> R<bool> { res(unsafe { r_has(self.0, key.0) }).map(|r| unsafe { truthy(r) }) }
-        pub fn delete(&self, key: &PropertyKey) -> R<bool> { res(unsafe { r_delete(self.0, key.0) }).map(|r| unsafe { truthy(r) }) }
-        pub fn own_keys(&self) -> R<Vec<PropertyKey>> { res(unsafe { r_own_keys(self.0) }).map(keys_of) }
-        pub fn get_own_property_descriptor(&self, key: &PropertyKey) -> R<Option<Descriptor>> { res(unsafe { r_gopd(self.0, key.0) }).map(desc_from_js) }
-        pub fn define_property(&self, key: &PropertyKey, desc: Descriptor) -> R<bool> { res(unsafe { r_define(self.0, key.0, desc_to_js(&desc)) }).map(|r| unsafe { truthy(r) }) }
-        pub fn get_prototype_of(&self) -> R<Option<Object>> { res(unsafe { r_proto(self.0) }).map(proto_of) }
-        pub fn set_prototype_of(&self, proto: Option<Object>) -> R<bool> { res(unsafe { r_set_proto(self.0, proto_js(proto.as_ref())) }).map(|r| unsafe { truthy(r) }) }
-        pub fn prevent_extensions(&self) -> R<bool> { res(unsafe { r_prevent(self.0) }).map(|r| unsafe { truthy(r) }) }
+        pub fn get_with(&self, key: &PropertyKey, receiver: &Value) -> R<Value> { res(unsafe { r_get_in(crate::js::try3(), self.0, key.0, value_to_js(receiver)) }).map(value_from_js) }
+        pub fn set_with(&self, key: &PropertyKey, value: Value, receiver: &Value) -> R<bool> { res(unsafe { r_set_in(crate::js::try4(), self.0, key.0, value_to_js(&value), value_to_js(receiver)) }).map(|r| unsafe { truthy(r) }) }
+        pub fn has(&self, key: &PropertyKey) -> R<bool> { res(unsafe { r_has_in(crate::js::try2(), self.0, key.0) }).map(|r| unsafe { truthy(r) }) }
+        pub fn delete(&self, key: &PropertyKey) -> R<bool> { res(unsafe { r_delete_in(crate::js::try2(), self.0, key.0) }).map(|r| unsafe { truthy(r) }) }
+        pub fn own_keys(&self) -> R<Vec<PropertyKey>> { res(unsafe { r_own_keys_in(crate::js::try1(), self.0) }).map(keys_of) }
+        pub fn get_own_property_descriptor(&self, key: &PropertyKey) -> R<Option<Descriptor>> { res(unsafe { r_gopd_in(crate::js::try2(), self.0, key.0) }).map(desc_from_js) }
+        pub fn define_property(&self, key: &PropertyKey, desc: Descriptor) -> R<bool> { res(unsafe { r_define_in(crate::js::try3(), self.0, key.0, desc_to_js(&desc)) }).map(|r| unsafe { truthy(r) }) }
+        pub fn get_prototype_of(&self) -> R<Option<Object>> { res(unsafe { r_proto_in(crate::js::try1(), self.0) }).map(proto_of) }
+        pub fn set_prototype_of(&self, proto: Option<Object>) -> R<bool> { res(unsafe { r_set_proto_in(crate::js::try2(), self.0, proto_js(proto.as_ref())) }).map(|r| unsafe { truthy(r) }) }
+        pub fn prevent_extensions(&self) -> R<bool> { res(unsafe { r_prevent_in(crate::js::try1(), self.0) }).map(|r| unsafe { truthy(r) }) }
         pub fn is_extensible(&self) -> bool { unsafe { r_is_ext(self.0) } }
         /// the JS object
         pub fn raw(&self) -> Js { self.0 }
@@ -486,12 +485,12 @@ mod imp {
     // ---- Proxy: a real one, whose traps call the handler
     unsafe extern "C" {
         // each trap gets its arguments as one array; a Rust `Err` comes back as a throw box
-        #[link_name = "js:= ((t, f) => { const c = (n, a) => { const r = f([n, ...a]); if (r !== null && typeof r === \"object\" && (globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).has(r)) throw r[\"@port/throw\"]; return r; }; return new Proxy(t, { \
-            get: (t, k, r) => c(0, [k, r]), set: (t, k, v, r) => c(1, [k, v, r]), has: (t, k) => c(2, [k]), deleteProperty: (t, k) => c(3, [k]), \
-            ownKeys: () => c(4, []), getOwnPropertyDescriptor: (t, k) => c(5, [k]), defineProperty: (t, k, d) => c(6, [k, d]), \
-            getPrototypeOf: () => c(7, []), setPrototypeOf: (t, p) => c(8, [p]), preventExtensions: () => c(9, []) }); })($0, $1)"]
-        fn new_proxy(target: Js, f: Js) -> Js;
-        #[link_name = "js:= ((b) => ((globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).add(b), b))({ \"@port/throw\": $0 })"] fn throw_box(e: Js) -> Js;
+        // (the trap's number first, then its arguments: one array per trap call; the throw boxes' set comes in as $2)
+        #[link_name = "js:= ((t, f, s) => { const c = (a) => { const r = f(a); if (s.has(r)) throw r[\"@port/throw\"]; return r; }; return new Proxy(t, { \
+            get: (t, k, r) => c([0, k, r]), set: (t, k, v, r) => c([1, k, v, r]), has: (t, k) => c([2, k]), deleteProperty: (t, k) => c([3, k]), \
+            ownKeys: () => c([4]), getOwnPropertyDescriptor: (t, k) => c([5, k]), defineProperty: (t, k, d) => c([6, k, d]), \
+            getPrototypeOf: () => c([7]), setPrototypeOf: (t, p) => c([8, p]), preventExtensions: () => c([9]) }); })($0, $1, $2)"]
+        fn new_proxy(target: Js, f: Js, throw_boxes: Js) -> Js;
     }
     pub fn proxy(target: &Object, handler: Rc<dyn ProxyHandler>) -> Object {
         let t = *target;
@@ -511,9 +510,9 @@ mod imp {
                 "8" => handler.set_prototype_of(&t, proto_of(arg(1))).map(wrap),
                 _ => handler.prevent_extensions(&t).map(wrap),
             };
-            match r { Ok(v) => v, Err(e) => unsafe { throw_box(thrown_to_js(e)) } }
+            match r { Ok(v) => v, Err(e) => unsafe { crate::js::throw_box(thrown_to_js(e)) } }
         });
-        Object(unsafe { new_proxy(t.0, f) })
+        Object(unsafe { new_proxy(t.0, f, crate::js::throw_boxes()) })
     }
     pub fn global_this() -> Option<Object> {
         unsafe extern "C" { #[link_name = "js:= globalThis"] fn global() -> Js; }

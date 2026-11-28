@@ -64,6 +64,31 @@ unsafe extern "C" {
     #[link_name = "js:= $0[\"@port/value\"]"]
     fn value_unbox(v: Js) -> Js;
 }
+// Throw boxes: an exception caught where Rust calls into JS (`Reflect.set` on a proxy whose trap throws), kept as a
+// value until Rust turns it into `Err`. They are told apart by membership of one WeakSet that every copy of port
+// shares (a symbol in the global registry), looked up once per module rather than at every call. A call that may
+// throw goes through `tryN`, one function per module, rather than a new closure each time.
+unsafe extern "C" {
+    #[link_name = "js:const = (globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet())"]
+    pub(crate) fn throw_boxes() -> Js;
+    #[link_name = "js:= (($0, s) => (s.add($0), $0))({ \"@port/throw\": $0 }, $1)"]
+    fn throw_box_in(e: Js, set: Js) -> Js;
+    #[link_name = "js:= $1.has($0)"]
+    fn threw_in(r: Js, set: Js) -> bool;
+    #[link_name = "js:const = ((s) => (f, a) => { try { return f(a); } catch (e) { const x = { \"@port/throw\": e }; s.add(x); return x; } })(globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet())"]
+    pub(crate) fn try1() -> Js;
+    #[link_name = "js:const = ((s) => (f, a, b) => { try { return f(a, b); } catch (e) { const x = { \"@port/throw\": e }; s.add(x); return x; } })(globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet())"]
+    pub(crate) fn try2() -> Js;
+    #[link_name = "js:const = ((s) => (f, a, b, c) => { try { return f(a, b, c); } catch (e) { const x = { \"@port/throw\": e }; s.add(x); return x; } })(globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet())"]
+    pub(crate) fn try3() -> Js;
+    #[link_name = "js:const = ((s) => (f, a, b, c, d) => { try { return f(a, b, c, d); } catch (e) { const x = { \"@port/throw\": e }; s.add(x); return x; } })(globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet())"]
+    pub(crate) fn try4() -> Js;
+}
+/// A JS exception as a throw box (what a Rust callback returns for JS to throw)
+pub(crate) unsafe fn throw_box(e: Js) -> Js { throw_box_in(e, throw_boxes()) }
+/// Whether a call's result is a throw box
+pub(crate) unsafe fn threw(r: Js) -> bool { threw_in(r, throw_boxes()) }
+
 unsafe fn rust_box(t: Js) -> Js { rust_box_in(t, boxes()) }
 unsafe fn value_box(t: Js) -> Js { value_box_in(t, boxes()) }
 unsafe fn is_rust_box(v: Js) -> bool { is_rust_box_in(v, boxes()) }

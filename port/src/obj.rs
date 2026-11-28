@@ -436,13 +436,12 @@ mod imp_value {
     }
     #[allow(improper_ctypes)]
     unsafe extern "C" {
-        #[link_name = "js:= ((f) => function (...a) { const r = f([this, ...a]); if (r !== null && typeof r === \"object\" && (globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).has(r)) throw r[\"@port/throw\"]; return r; })($0)"]
-        fn make_fn(f: Js) -> Js;
+        // (the throw boxes' set comes in as $1, looked up once)
+        #[link_name = "js:= ((f, s) => function (...a) { const r = f([this, ...a]); if (s.has(r)) throw r[\"@port/throw\"]; return r; })($0, $1)"]
+        fn make_fn(f: Js, throw_boxes: Js) -> Js;
         #[link_name = "js:= typeof $0 === \"function\""] fn is_fn(v: Js) -> bool;
-        #[link_name = "js:= (() => { try { return Reflect.apply($0, $1, $2); } catch (e) { return ((b) => ((globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).add(b), b))({ \"@port/throw\": e }); } })()"] fn apply(f: Js, this: Js, args: Js) -> Js;
-        #[link_name = "js:= $0 !== null && typeof $0 === \"object\" && (globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).has($0)"] fn threw(r: Js) -> bool;
+        #[link_name = "js:= $0(Reflect.apply, $1, $2, $3)"] fn apply_in(t: Js, f: Js, this: Js, args: Js) -> Js;
         #[link_name = "js:= $0[\"@port/throw\"]"] fn thrown(r: Js) -> Js;
-        #[link_name = "js:= ((b) => ((globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).add(b), b))({ \"@port/throw\": $0 })"] fn throw_box(e: Js) -> Js;
         #[link_name = "js:= $0.length"] fn len(a: Js) -> usize;
         #[link_name = "js:= $0[$1]"] fn at(a: Js, i: usize) -> Js;
         #[link_name = "js:= []"] fn arr() -> Js;
@@ -454,17 +453,17 @@ mod imp_value {
             let n = unsafe { len(a) };
             let this = value_from_js(unsafe { at(a, 0) });
             let args: Vec<super::Value> = (1..n).map(|i| value_from_js(unsafe { at(a, i) })).collect();
-            match f(&this, &args) { Ok(v) => value_to_js(&v), Err(e) => unsafe { throw_box(thrown_to_js(e)) } }
+            match f(&this, &args) { Ok(v) => value_to_js(&v), Err(e) => unsafe { crate::js::throw_box(thrown_to_js(e)) } }
         });
-        super::Value::with_eq(crate::js::JsAny(unsafe { make_fn(g) }))
+        super::Value::with_eq(crate::js::JsAny(unsafe { make_fn(g, crate::js::throw_boxes()) }))
     }
     pub fn is_function(v: &super::Value) -> bool { v.is::<crate::js::JsAny>() && unsafe { is_fn(v.get::<crate::js::JsAny>().0) } }
     pub fn call(v: &super::Value, this: &super::Value, args: &[super::Value]) -> Result<super::Value, crate::thrown::Thrown> {
         use crate::js::{thrown_from_js, value_from_js, value_to_js};
         let a = unsafe { arr() };
         for x in args { unsafe { push(a, value_to_js(x)) } }
-        let r = unsafe { apply(value_to_js(v), value_to_js(this), a) };
-        if unsafe { threw(r) } { Err(thrown_from_js(unsafe { thrown(r) })) } else { Ok(value_from_js(r)) }
+        let r = unsafe { apply_in(crate::js::try3(), value_to_js(v), value_to_js(this), a) };
+        if unsafe { crate::js::threw(r) } { Err(thrown_from_js(unsafe { thrown(r) })) } else { Ok(value_from_js(r)) }
     }
     pub fn addr(_: &Inner) -> usize { 0 }
     pub fn same(a: &Inner, b: &Inner) -> bool {

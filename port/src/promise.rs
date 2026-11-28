@@ -160,13 +160,12 @@ mod imp {
         #[link_name = "js:= $0.rej($1)"]
         fn rej(r: Js, e: Js);
         // a handler's result: the value (a promise is adopted, as JS does), or a box saying what to throw
-        #[link_name = "js:= $0.then((v) => { const r = $1(v); if (r !== null && typeof r === \"object\" && (globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).has(r)) throw r[\"@port/throw\"]; return r; }, (e) => { const r = $2(e); if (r !== null && typeof r === \"object\" && (globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).has(r)) throw r[\"@port/throw\"]; return r; })"]
-        fn then_(p: Js, ok: Js, err: Js) -> Js;
-        #[link_name = "js:= ((b) => ((globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).add(b), b))({ \"@port/throw\": $0 })"]
-        fn throw_box(e: Js) -> Js;
+        // (the throw boxes' set comes in as $3, looked up once)
+        #[link_name = "js:= $0.then((v) => { const r = $1(v); if ($3.has(r)) throw r[\"@port/throw\"]; return r; }, (e) => { const r = $2(e); if ($3.has(r)) throw r[\"@port/throw\"]; return r; })"]
+        fn then_(p: Js, ok: Js, err: Js, throw_boxes: Js) -> Js;
     }
     fn out_to_js<U>(o: Out<U>) -> Js {
-        match o { Ok(Next::Value(u)) => enc(u), Ok(Next::Promise(p)) => p.js, Err(e) => unsafe { throw_box(thrown_to_js(e)) } }
+        match o { Ok(Next::Value(u)) => enc(u), Ok(Next::Promise(p)) => p.js, Err(e) => unsafe { crate::js::throw_box(thrown_to_js(e)) } }
     }
 
     impl<T: Clone + 'static> Promise<T> {
@@ -179,7 +178,7 @@ mod imp {
             let d = self.dec;
             let okf = closure1(move |v: Js| out_to_js(ok.take().expect("a promise handler runs once")(match d { Some(d) => d(v), None => dec::<T>(v) })));
             let errf = closure1(move |e: Js| out_to_js(err.take().expect("a promise handler runs once")(thrown_from_js(e))));
-            Promise { js: unsafe { then_(self.js, okf, errf) }, dec: None, _t: PhantomData }
+            Promise { js: unsafe { then_(self.js, okf, errf, crate::js::throw_boxes()) }, dec: None, _t: PhantomData }
         }
         pub fn same(&self, other: &Promise<T>) -> bool { unsafe extern "C" { #[link_name = "js:= $0 === $1"] fn eq(a: Js, b: Js) -> bool; } unsafe { eq(self.js, other.js) } }
         /// the JS promise itself

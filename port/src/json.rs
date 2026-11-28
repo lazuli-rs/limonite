@@ -20,23 +20,25 @@ mod imp {
     use super::*;
     use crate::js::{thrown_from_js, value_from_js, value_to_js, Js};
     unsafe extern "C" {
-        #[link_name = "js:= (() => { try { const s = JSON.stringify($0); return s === undefined ? { u: 1 } : { s }; } catch (e) { return ((b) => ((globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).add(b), b))({ \"@port/throw\": e }); } })()"]
-        fn stringify_(v: Js) -> Js;
-        #[link_name = "js:= (() => { try { return JSON.parse($0); } catch (e) { return ((b) => ((globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).add(b), b))({ \"@port/throw\": e }); } })()"]
-        fn parse_(t: Js) -> Js;
-        #[link_name = "js:= $0 !== null && typeof $0 === \"object\" && (globalThis[Symbol.for(\"port.throwBoxes\")] ??= new WeakSet()).has($0)"] fn threw(r: Js) -> bool;
+        // (`{ u: 1 }` for undefined, else `{ s: text }`; JSON.stringify runs through crate::js::try1, one function per module)
+        #[link_name = "js:const = (v) => { const s = JSON.stringify(v); return s === undefined ? { u: 1 } : { s }; }"]
+        fn stringify_fn() -> Js;
+        #[link_name = "js:= $0($1, $2)"]
+        fn call_in(t: Js, f: Js, v: Js) -> Js;
+        #[link_name = "js:= JSON.parse"]
+        fn parse_fn() -> Js;
         #[link_name = "js:= $0[\"@port/throw\"]"] fn thrown(r: Js) -> Js;
         #[link_name = "js:= \"u\" in $0"] fn is_undef(r: Js) -> bool;
         #[link_name = "js:= $0.s"] fn text_of(r: Js) -> String;
     }
     pub fn stringify(v: &Value) -> R<Option<String>> {
-        let r = unsafe { stringify_(value_to_js(v)) };
-        if unsafe { threw(r) } { return Err(thrown_from_js(unsafe { thrown(r) })) }
+        let r = unsafe { call_in(crate::js::try1(), stringify_fn(), value_to_js(v)) };
+        if unsafe { crate::js::threw(r) } { return Err(thrown_from_js(unsafe { thrown(r) })) }
         Ok(if unsafe { is_undef(r) } { None } else { Some(unsafe { text_of(r) }) })
     }
     pub fn parse(text: &str) -> R<Value> {
-        let r = unsafe { parse_(crate::js::text(text)) };
-        if unsafe { threw(r) } { return Err(thrown_from_js(unsafe { thrown(r) })) }
+        let r = unsafe { call_in(crate::js::try1(), parse_fn(), crate::js::text(text)) };
+        if unsafe { crate::js::threw(r) } { return Err(thrown_from_js(unsafe { thrown(r) })) }
         Ok(value_from_js(r))
     }
 }
