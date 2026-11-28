@@ -135,6 +135,14 @@ impl<'tcx> Cx<'tcx> {
                 let vl = self.for_variant(t, v);
                 if v == ok { self.decode(s, off + vl.fields.offset(okf.as_usize()).bytes(), okty)? } else { self.make_err(t, self.decode(s, off + vl.fields.offset(errf.as_usize()).bytes(), errty)?) }
             }
+            Kind::EnumAny(arms) => {
+                let v = self.variant_at(s, off, t).ok_or_else(uninit)?;
+                let a = match arms.iter().find(|a| a.v == v).and_then(|a| a.field) {
+                    Some((f, ft)) => { let vl = self.for_variant(t, v); vec![self.decode(s, off + vl.fields.offset(f.as_usize()).bytes(), ft)?] }
+                    None => vec![],
+                };
+                self.any_value(t, v, a)?
+            }
             Kind::EnumClass => {
                 let v = self.variant_at(s, off, t).ok_or_else(|| { let l = self.layout(t); format!("{} (tag {:?}, at {off}, {})", uninit(), match &l.variants { Variants::Multiple { tag_encoding, tag_field, .. } => format!("{tag_encoding:?} field {tag_field:?}"), v => format!("{v:?}").chars().take(40).collect() }, match s { Src::Scalar(x) => format!("scalar {x:?}"), Src::Alloc(..) => "memory".into() }) })?;
                 let vl = self.for_variant(t, v);

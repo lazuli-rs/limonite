@@ -101,6 +101,7 @@ pub fn intrinsic<'tcx>(f: &mut F<'_, 'tcx>, name: &str, inst: Instance<'tcx>, a:
                 Kind::EnumNum => e,
                 Kind::EnumOpt { some, .. } => E::Cond(b(bin("!==", e, E::Null)), b(cx.discr(t, some)), b(cx.discr(t, rustc_abi::VariantIdx::from_u32(1 - some.as_u32())))),
                 Kind::EnumErr { ok, .. } => E::Cond(b(crate::cg::is_err(e)), b(cx.discr(t, rustc_abi::VariantIdx::from_u32(1 - ok.as_u32()))), b(cx.discr(t, ok))),
+                Kind::EnumAny(_) => { let e = f.stable(e); cx.any_discr(t, &e) }
                 Kind::EnumClass => mem(e, "$tag"),
                 // an enum with one possible variant (`Result<Never, ()>`): that variant's discriminant
                 _ if t.is_enum() => match &cx.layout(t).variants { rustc_abi::Variants::Single { index } => cx.discr(t, *index), _ => num(0) },

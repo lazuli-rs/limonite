@@ -32,6 +32,9 @@ pub enum Kind<'tcx> {
     /// `Result<T, E>` whose `Ok` value can never be a `$Err`: `Ok(v)` is `v` itself, `Err(e)` is `new $Err(e)` (rt.js),
     /// told apart with `instanceof $Err`. `ok` is the plain variant; the other one's value is the `$Err`'s field `e`.
     EnumErr { ok: VariantIdx, okf: FieldIdx, okty: Ty<'tcx>, errf: FieldIdx, errty: Ty<'tcx> },
+    /// An enum whose variants JS tells apart by the value alone (`Arm`s, in the order they are tested; the last is
+    /// what is left): a variant with a value is that value, one without is null or its discriminant number.
+    EnumAny(std::vec::Vec<Arm<'tcx>>),
     EnumClass,
     Vec(Ty<'tcx>),
     SliceIter(Ty<'tcx>),
@@ -42,6 +45,24 @@ pub enum Kind<'tcx> {
     Unsupported(String),
 }
 use Kind::*;
+
+/// One variant of a `Kind::EnumAny`: its value (the one field that holds anything), or none, and what JS values it
+/// can be (`Cat`). The variants' sets never meet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Arm<'tcx> { pub v: VariantIdx, pub field: Option<(FieldIdx, Ty<'tcx>)>, pub cats: u8 }
+
+/// The JS values a Rust value can be, as bits, for telling `EnumAny` variants apart. A kind not listed may be anything
+/// (a raw pointer may hold any JS value, `port::js::Js`), so an enum holding one is not an `EnumAny`.
+pub mod cat {
+    pub const NULL: u8 = 1;
+    pub const BOOL: u8 = 2;
+    pub const NUM: u8 = 4;
+    pub const BIG: u8 = 8;
+    /// a trait object: a `Dyn` (rt.js), or the function calling a `dyn Fn` (`$fnDyn`)
+    pub const DYN: u8 = 16;
+    /// any other object (never a function or a `Dyn`): a class instance, an array, a pointer object
+    pub const OBJ: u8 = 32;
+}
 
 impl<'tcx> Kind<'tcx> {
     /// Has JS identity, so a reference to it is the object itself.
@@ -146,6 +167,7 @@ impl<'tcx> Cx<'tcx> {
             Void | EnumOpt { .. } => true,
             // null when its Ok value is
             EnumErr { okty, .. } => self.nullish(okty),
+            EnumAny(arms) => arms.iter().any(|a| a.cats & cat::NULL != 0),
             RefVal(t) | New(_, t) if !self.is_nonnull(t) && !matches!(t.kind(), ty::Adt(a, _) if self.nn_adt(a.did())) => self.nullish(t) && !matches!(t.kind(), ty::Pat(..)),
             Raw(_) => !matches!(t.kind(), ty::Pat(..)),
             _ => false,
@@ -287,7 +309,56 @@ impl<'tcx> Cx<'tcx> {
                 return self.err_kind(t, &live)
             }
         }
-        EnumClass
+        self.any_kind(t, a, &live)
+    }
+    /// An enum as plain JS values (`EnumAny`) when every variant holds at most one value, the JS values each variant
+    /// can be (`cats`) are told apart by `typeof`, `=== null` or `$isDyn`, and no two variants' sets meet. The
+    /// variants without a value are null when no value can be, or else their discriminant numbers when no value is a
+    /// number. Refused (a class): Option and Result (kept as they are for JS imports, and Result has its own), enums
+    /// with a `repr` (their bytes may be read), a Copy enum holding a value it points at (rt.js's generic copies
+    /// clone any object with `$clone`; see err_kind), and an enum that comes back to itself while deciding.
+    fn any_kind(&self, t: Ty<'tcx>, a: ty::AdtDef<'tcx>, live: &[std::vec::Vec<(FieldIdx, Ty<'tcx>)>]) -> Kind<'tcx> {
+        if std::env::var_os("JS_ENUM_CLASS").is_some() { return EnumClass }
+        if is_path(self.tcx, a.did(), "core::option::Option") || is_path(self.tcx, a.did(), "core::result::Result") { return EnumClass }
+        let r = a.repr();
+        if r.c() || r.int.is_some() || r.transparent() || r.simd() || r.packed() || r.align.is_some() { return EnumClass }
+        if live.iter().any(|f| f.len() > 1) { return EnumClass }
+        self.deciding.borrow_mut().push((t, false));
+        let pay: Option<std::vec::Vec<u8>> = live.iter().filter(|f| f.len() == 1).map(|f| self.cats(f[0].1)).collect();
+        let lent = live.iter().any(|f| f.len() == 1 && self.lent(f[0].1));
+        let (_, cyclic) = self.deciding.borrow_mut().pop().unwrap();
+        let Some(pay) = pay else { return EnumClass };
+        if cyclic || (lent && self.copyable(t)) { return EnumClass }
+        let mut all = 0u8;
+        for c in &pay { if c & all != 0 || *c == 0 { return EnumClass } all |= c }
+        let bare = live.iter().filter(|f| f.is_empty()).count();
+        let konst = if bare == 0 { 0 } else if bare == 1 && all & cat::NULL == 0 { cat::NULL } else if all & cat::NUM == 0 { cat::NUM } else { return EnumClass };
+        if konst == cat::NUM && a.variants().indices().any(|v| live[v.as_usize()].is_empty() && !matches!(self.discr(t, v), crate::js::E::Tag(..) | crate::js::E::Num(_))) { return EnumClass }
+        let mut pay = pay.into_iter();
+        let mut arms: std::vec::Vec<Arm<'tcx>> = a.variants().indices().map(|v| match live[v.as_usize()].as_slice() {
+            [] => Arm { v, field: None, cats: konst },
+            [(f, ft)] => Arm { v, field: Some((*f, *ft)), cats: pay.next().unwrap() },
+            _ => unreachable!(),
+        }).collect();
+        // tested in this order: the cheap tests first, a trait object's after them, and any other object last (it has
+        // no test of its own, being what is left)
+        arms.sort_by_key(|a| if a.cats & cat::OBJ != 0 { 3 } else if a.cats & cat::DYN != 0 { 2 } else if a.field.is_none() { 0 } else { 1 });
+        EnumAny(arms)
+    }
+    /// What JS values a value of this type can be (`cat`), or None when it may be any.
+    pub fn cats(&self, t: Ty<'tcx>) -> Option<u8> {
+        Some(match self.kind(t) {
+            Bool => cat::BOOL,
+            Num(..) | EnumNum => cat::NUM,
+            Big(..) => cat::BIG,
+            Dyn => cat::DYN,
+            Struct | EnumClass | Vec(_) | SliceIter(_) | Ref(_) | Arr(..) => cat::OBJ,
+            New(_, i) | RefVal(i) => self.cats(i)?,
+            EnumOpt { ty, .. } => self.cats(ty)? | cat::NULL,
+            EnumErr { okty, .. } => self.cats(okty)? | cat::OBJ,
+            EnumAny(arms) => arms.iter().fold(0, |c, a| c | a.cats),
+            _ => return None,
+        })
     }
     /// `Result<T, E>` as `T | $Err`, unless a `T` value can be a `$Err` (`may_be_err`). Deciding looks at `T`'s
     /// kind, which may come back to this type (`struct T(&'static Result<T, E>)`): then the answer is the class, and
@@ -329,6 +400,7 @@ impl<'tcx> Cx<'tcx> {
             RefVal(i) => !matches!(self.kind(self.peel(i)), Bool | Num(..) | Big(..) | EnumNum | Fn | Void),
             New(_, i) => self.lent(i),
             EnumOpt { ty, .. } => self.lent(ty),
+            EnumAny(arms) => arms.iter().any(|a| a.field.is_some_and(|f| self.lent(f.1))),
             _ => false,
         }
     }
@@ -337,6 +409,7 @@ impl<'tcx> Cx<'tcx> {
             EnumErr { .. } | Raw(_) | Unsupported(_) => true,
             New(_, i) | RefVal(i) => self.may_be_err(i),
             EnumOpt { ty, .. } => self.may_be_err(ty),
+            EnumAny(arms) => arms.iter().any(|a| a.field.is_some_and(|f| self.may_be_err(f.1))),
             _ => false,
         }
     }

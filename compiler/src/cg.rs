@@ -119,7 +119,53 @@ impl<'tcx> Cx<'tcx> {
     }
     pub fn needs_clone(&self, t: Ty<'tcx>) -> bool {
         // (an Err is an object whose value can be changed in place)
-        match self.kind(t) { Kind::New(_, i) => self.needs_clone(i), Kind::EnumOpt { ty, .. } => self.needs_clone(ty), Kind::EnumErr { .. } => true, k => k.indirect() }
+        match self.kind(t) { Kind::New(_, i) => self.needs_clone(i), Kind::EnumOpt { ty, .. } => self.needs_clone(ty), Kind::EnumErr { .. } => true, Kind::EnumAny(arms) => arms.iter().any(|a| a.field.is_some_and(|f| self.needs_clone(f.1))), k => k.indirect() }
+    }
+    /// The value of variant `v` of an `EnumAny` enum `t`, from its value if it has one
+    pub fn any_value(&self, t: Ty<'tcx>, v: VariantIdx, a: Vec<E>) -> R<E> {
+        let Kind::EnumAny(arms) = self.kind(t) else { unreachable!("any_value of {t}") };
+        let arm = arms.iter().find(|x| x.v == v).ok_or("EnumAny variant")?;
+        Ok(match arm.field {
+            Some(_) => a.into_iter().next().ok_or_else(|| format!("variant {} of {t} without its value", v.as_u32()))?,
+            None if arm.cats == crate::rep::cat::NULL => E::Null,
+            None => self.discr(t, v),
+        })
+    }
+    /// Is `e`, a value of an `EnumAny` enum, one of the JS values in `cats`? Never asked of any other object, which is
+    /// the last arm (rep.rs `any_kind` orders them), and has no test of its own.
+    pub fn any_test(&self, cats: u8, e: &E) -> E {
+        use crate::rep::cat::*;
+        debug_assert!(cats & OBJ == 0);
+        let ty = |n: &str| bin("===", E::Un("typeof", b(e.clone())), E::Str(n.into()));
+        let mut tests = vec![];
+        if cats & NULL != 0 { tests.push(bin("===", e.clone(), E::Null)) }
+        if cats & BOOL != 0 { tests.push(ty("boolean")) }
+        if cats & NUM != 0 { tests.push(ty("number")) }
+        if cats & BIG != 0 { tests.push(ty("bigint")) }
+        if cats & DYN != 0 { tests.push(call("$isDyn", vec![e.clone()])) }
+        tests.into_iter().reduce(|x, y| bin("||", x, y)).unwrap_or(E::Bool(false))
+    }
+    /// What `f` gives for the variant `e` is, `e` a value of the `EnumAny` enum `t`: the arms' tests, in order, as
+    /// conditionals
+    pub fn any_match(&self, t: Ty<'tcx>, e: &E, f: &mut dyn FnMut(&crate::rep::Arm<'tcx>) -> E) -> E {
+        let Kind::EnumAny(arms) = self.kind(t) else { unreachable!("any_match of {t}") };
+        let mut out = f(arms.last().unwrap());
+        for a in arms.iter().rev().skip(1) {
+            let (x, c) = (f(a), self.any_test(a.cats, e));
+            if x == out { continue }
+            out = match out {
+                // (the variants without a value kept as numbers: one test for all of them)
+                E::Cond(c2, x2, y) if *c2 == c && *x2 == x => E::Cond(c2, x2, y),
+                // the same result as the next test's: either test
+                E::Cond(c2, x2, y) if *x2 == x => E::Cond(b(bin("||", c, *c2)), x2, y),
+                out => E::Cond(b(c), b(x), b(out)),
+            };
+        }
+        out
+    }
+    /// The discriminant of `e`, a value of the `EnumAny` enum `t`: a variant without a value kept as a number is that number
+    pub fn any_discr(&self, t: Ty<'tcx>, e: &E) -> E {
+        self.any_match(t, e, &mut |a| if a.field.is_none() && a.cats == crate::rep::cat::NUM { e.clone() } else { self.discr(t, a.v) })
     }
     /// `Err(e)` of `Result` type `t` (an EnumErr): a `$ErrD` when the value is an aggregate it owns, which a generic copy
     /// of a Copy Result (rt.js `dup`) then copies too
@@ -139,6 +185,7 @@ impl<'tcx> Cx<'tcx> {
             Kind::EnumNum => self.discr(t, v),
             Kind::EnumOpt { some, .. } => if v == some { a.into_iter().next().unwrap_or(E::Undef) } else { E::Null },
             Kind::EnumErr { ok, .. } => { let x = a.into_iter().next().ok_or("Result without its value")?; if v == ok { x } else { self.make_err(t, x) } }
+            Kind::EnumAny(_) => self.any_value(t, v, a)?,
             Kind::EnumClass if !matches!(t.kind(), ty::Coroutine(..)) => self.make_variant(t, v, a),
             Kind::Struct => E::New(self.class(t), a),
             k => return Err(format!("variant {} of {t} ({k:?})", v.as_u32())),
@@ -149,6 +196,7 @@ impl<'tcx> Cx<'tcx> {
             Kind::New(_, i) => self.clone_e(i, e),
             Kind::EnumOpt { ty, .. } if self.needs_clone(ty) => { let c = self.clone_e(ty, e.clone()); E::Cond(b(bin("===", e, E::Null)), b(E::Null), b(c)) }
             Kind::EnumErr { okty, errty, .. } => { let ok = self.clone_e(okty, e.clone()); E::Cond(b(is_err(e.clone())), b(self.make_err(t, self.clone_e(errty, mem(e, "e")))), b(ok)) }
+            Kind::EnumAny(_) if self.needs_clone(t) => self.any_match(t, &e, &mut |a| match a.field { Some((_, ft)) => self.clone_e(ft, e.clone()), None => e.clone() }),
             Kind::Struct | Kind::EnumClass => {
                 if matches!(e, E::New(..)) { return e }
                 // a small plain struct is copied field by field, which usually disappears
@@ -168,6 +216,7 @@ impl<'tcx> Cx<'tcx> {
             Kind::New(_, i) => self.flag_clone(i),
             Kind::EnumOpt { ty, .. } => self.flag_clone(ty),
             Kind::EnumErr { okty, errty, .. } => { self.flag_clone(okty); self.flag_clone(errty) }
+            Kind::EnumAny(arms) => for a in arms { if let Some((_, ft)) = a.field { self.flag_clone(ft) } },
             Kind::Arr(e, _) => self.flag_clone(e),
             Kind::Struct | Kind::EnumClass => {
                 self.class(t);
@@ -386,6 +435,11 @@ pub fn wrap(e: E, k: &Kind<'_>) -> E {
 
 impl<'a, 'tcx> F<'a, 'tcx> {
     pub fn tmp(&mut self) -> V { self.f.vars.push(VarInfo::default()); self.f.vars.len() - 1 }
+    /// `e`, or a variable holding it, to be read more than once: a variable, or a chain of field reads from one
+    pub fn stable(&mut self, e: E) -> E {
+        fn plain(e: &E) -> bool { match e { E::Var(_) | E::Glob(_) => true, E::Mem(x, _) => plain(x), _ => false } }
+        if plain(&e) { e } else { let v = self.tmp(); self.cur.push(S::Assign(E::Var(v), e)); E::Var(v) }
+    }
     pub fn ty(&self, l: Local) -> Ty<'tcx> { self.body.local_decls[l].ty }
     pub fn local(&self, l: Local) -> E {
         match self.loc[l.as_usize()] { None => E::Undef, Some(v) => if self.f.vars[v].cell { mem(E::Var(v), "$v") } else { E::Var(v) } }
@@ -500,6 +554,8 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             Kind::New(j, _) => if i == j { pl.e.clone() } else { E::Undef },
             Kind::EnumOpt { .. } => pl.e.clone(),
             Kind::EnumErr { ok, .. } => if pl.variant.ok_or("Result field without variant")? == ok { pl.e.clone() } else { mem(pl.e.clone(), "e") },
+            // (the only value a variant holds is the enum's value)
+            Kind::EnumAny(_) => pl.e.clone(),
             Kind::Struct => mem(pl.e.clone(), &cx.fields(pl.ty, FIRST_VARIANT)[i.as_usize()].0),
             // a coroutine: without a variant, one of the values it was made from; in a state, a saved local
             Kind::EnumClass if matches!(pl.ty.kind(), ty::Coroutine(..)) => match pl.variant {
@@ -1017,6 +1073,7 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             Kind::EnumNum => cx.discr(t, v),
             Kind::EnumOpt { some, .. } => if v == some { live.into_iter().next().unwrap() } else { E::Null },
             Kind::EnumErr { ok, .. } => { let x = live.into_iter().next().unwrap(); if v == ok { x } else { cx.make_err(t, x) } }
+            Kind::EnumAny(_) => cx.any_value(t, v, live)?,
             // a new coroutine, not started: its upvars (the class sets the state)
             Kind::EnumClass if matches!(t.kind(), ty::Coroutine(..)) => E::New(cx.class(t), live),
             Kind::EnumClass => cx.make_variant(t, v, live),
@@ -1056,6 +1113,7 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                     Kind::EnumNum => pl.e,
                     Kind::EnumOpt { some, .. } => E::Cond(b(bin("!==", pl.e, E::Null)), b(cx.discr(pl.ty, some)), b(cx.discr(pl.ty, VariantIdx::from_u32(1 - some.as_u32())))),
                     Kind::EnumErr { ok, .. } => E::Cond(b(is_err(pl.e)), b(cx.discr(pl.ty, VariantIdx::from_u32(1 - ok.as_u32()))), b(cx.discr(pl.ty, ok))),
+                    Kind::EnumAny(_) => { let e = self.stable(pl.e); cx.any_discr(pl.ty, &e) }
                     Kind::EnumClass => mem(pl.e, "$tag"),
                     // an enum with one possible variant has no value here: that variant, which is not always the first
                     // (`Result<Never, ()>` is always Err)
@@ -1180,6 +1238,8 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                     // (rustc builds enums whole: an Err written a field at a time, over what may be an Ok value, is not
                     // expected; refused rather than guessed)
                     Kind::EnumErr { ok, .. } => if *variant_index != ok { return Err(format!("{} set to Err in place", pl.ty)) },
+                    // a variant with a value is that value, written already; one without is a constant
+                    Kind::EnumAny(arms) => if arms.iter().any(|a| a.v == *variant_index && a.field.is_none()) { let c = self.cx.any_value(pl.ty, *variant_index, vec![])?; self.cur.push(S::Assign(pl.e, c)) },
                     Kind::EnumClass => { let d = self.cx.discr(pl.ty, *variant_index); self.cur.push(S::Assign(mem(pl.e, "$tag"), d)) }
                     _ => {}
                 }

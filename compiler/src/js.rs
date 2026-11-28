@@ -180,7 +180,7 @@ fn pure_fn(e: &E) -> bool {
         // JS's own `BigInt(..)`, `BigInt.asUintN`, `Number(..)`: not a Rust type that happens to be called `BigInt` (num-bigint's
         // methods are `BigInt$..`, and they have effects)
         E::Glob(g) => g.starts_with("Math.") || g == "BigInt" || g.starts_with("BigInt.") || g == "Number" || g.starts_with("Number.") || matches!(g.as_str(),
-            "$s" | "$f2i32" | "$f2u32" | "$f2i" | "$f2big" | "$char" | "$fl" | "$f32s" | "$popcnt" | "$ctz" | "$obj" | "$owner" | "$bytes8" | "$u128" | "$u128of" | "$mulhi" | "$rotlBig" | "$rotrBig" | "$ctzBig" | "$clzBig" | "$popcntBig" | "$pun" | "$first" | "$field" | "$container" | "$owned" | "$string" | "$stringFrom" | "$text" | "$tail" | "$cap" | "$psub" | "$arr" | "$arrPtr" | "$ptrArr" | "$pcast" | "$fixed" | "$slice" | "$vecFrom" | "$round" | "$mulx" | "$toI32" | "$toU32" | "$addr" | "$sliceIter" | "$rotl" | "$rotr" | "$cmp" | "$str" | "$peq" | "$padd" | "$raw" | "$layout" | "$bytesOf" | "$one" | "$oneOf" | "$oneMut" | "$cat" | "$fromExposed" | "$unionOf" | "$bswap" | "$bswapBig" | "$bitrev" | "$bitrevBig" | "$readNum" | "$readAt" | "$splat64" | "$fromBytes" | "$at" | "$big2f32" | "$addrLow" | "$isErr" | "$err" | "$errD" | "$fnDyn" | "$asFn" | "$tidEq" | "$dynTailFn"),
+            "$s" | "$f2i32" | "$f2u32" | "$f2i" | "$f2big" | "$char" | "$fl" | "$f32s" | "$popcnt" | "$ctz" | "$obj" | "$owner" | "$bytes8" | "$u128" | "$u128of" | "$mulhi" | "$rotlBig" | "$rotrBig" | "$ctzBig" | "$clzBig" | "$popcntBig" | "$pun" | "$first" | "$field" | "$container" | "$owned" | "$string" | "$stringFrom" | "$text" | "$tail" | "$cap" | "$psub" | "$arr" | "$arrPtr" | "$ptrArr" | "$pcast" | "$fixed" | "$slice" | "$vecFrom" | "$round" | "$mulx" | "$toI32" | "$toU32" | "$addr" | "$sliceIter" | "$rotl" | "$rotr" | "$cmp" | "$str" | "$peq" | "$padd" | "$raw" | "$layout" | "$bytesOf" | "$one" | "$oneOf" | "$oneMut" | "$cat" | "$fromExposed" | "$unionOf" | "$bswap" | "$bswapBig" | "$bitrev" | "$bitrevBig" | "$readNum" | "$readAt" | "$splat64" | "$fromBytes" | "$at" | "$big2f32" | "$addrLow" | "$isErr" | "$isDyn" | "$err" | "$errD" | "$fnDyn" | "$asFn" | "$tidEq" | "$dynTailFn"),
         _ => false,
     }
 }
@@ -254,6 +254,8 @@ pub fn simp(e: &mut E) {
         E::Mem(p, f) if f == "e" && matches!(&**p, E::Call(g, a) if (**g == glob("$err") || **g == glob("$errD")) && a.len() == 1) => { let E::Call(_, a) = &**p else { unreachable!() }; Some(a[0].clone()) }
         E::Call(g, a) if **g == glob("$isErr") && a.len() == 1 && matches!(&a[0], E::Call(h, _) if **h == glob("$err") || **h == glob("$errD")) => Some(E::Bool(true)),
         E::Un("!", x) => match &**x { E::Bool(_) | E::Un("!", _) | E::Bin("===" | "!==" | "<" | ">" | "<=" | ">=", ..) => Some(not((**x).clone())), _ => None },
+        // (a variant without a value, tested for: rep.rs EnumAny)
+        E::Un("typeof", x) => match &**x { E::Num(_) | E::Tag(..) => Some(E::Str("number".into())), E::Bool(_) => Some(E::Str("boolean".into())), E::Big(_) => Some(E::Str("bigint".into())), E::Null => Some(E::Str("object".into())), E::Str(_) => Some(E::Str("string".into())), E::Undef => Some(E::Str("undefined".into())), _ => None },
         E::Cond(c, x, y) => match (&**c, &**x, &**y) {
             (E::Bool(true), x, _) => Some(x.clone()),
             (E::Bool(false), _, y) => Some(y.clone()),
@@ -285,6 +287,8 @@ pub fn simp(e: &mut E) {
                 let r = match (a, d) { (true, false) => (**c).clone(), (false, true) => not((**c).clone()), _ => E::Bool(false) };
                 Some(if *op == "===" { r } else { not(r) })
             }
+            // a chain of them (an enum's discriminant, rep.rs EnumAny): the tests that lead to `k`
+            ("===" | "!==", E::Cond(..), k) if k.is_lit() => cond_is(x, k).map(|r| if *op == "===" { r } else { not(r) }),
             ("===", E::Tag(p, _), E::Tag(q, _) | E::Num(q)) | ("===", E::Num(p), E::Tag(q, _)) => Some(E::Bool(p == q)),
             ("!==", E::Tag(p, _), E::Tag(q, _) | E::Num(q)) | ("!==", E::Num(p), E::Tag(q, _)) => Some(E::Bool(p != q)),
             ("===", E::Num(p), E::Num(q)) => Some(E::Bool(p == q)),
@@ -297,6 +301,7 @@ pub fn simp(e: &mut E) {
             ("===", p, E::Bool(false)) if is_bool(p) => Some(not(p.clone())),
             ("!==", p, E::Bool(false)) if is_bool(p) => Some(p.clone()),
             ("&&", E::Bool(true), y) => Some(y.clone()),
+            ("&&", l, r) if implies(r, l) && !fx(l).writes => Some(r.clone()),
             ("||", E::Bool(false), y) => Some(y.clone()),
             ("&&", E::Bool(false), _) => Some(E::Bool(false)),
             ("||", E::Bool(true), _) => Some(E::Bool(true)),
@@ -441,7 +446,7 @@ pub fn is_bool(e: &E) -> bool {
     match e {
         E::Bool(_) | E::Un("!", _) | E::Bin("===" | "!==" | "<" | ">" | "<=" | ">=" | "<f" | ">f" | "<=f" | ">=f" | "instanceof", ..) => true,
         E::Bin("&&" | "||", x, y) => is_bool(x) && is_bool(y),
-        E::Call(f, _) => matches!(&**f, E::Glob(g) if g == "$peq" || g == "Number.isNaN" || g == "$streq" || g == "$isErr" || g == "$tidEq"),
+        E::Call(f, _) => matches!(&**f, E::Glob(g) if g == "$peq" || g == "Number.isNaN" || g == "$streq" || g == "$isErr" || g == "$isDyn" || g == "$tidEq"),
         _ => false,
     }
 }
@@ -464,6 +469,51 @@ pub fn is_i32(e: &E) -> bool {
 }
 pub fn is_int(e: &E) -> bool { is_u32(e) || is_i32(e) || matches!(e, E::Var(_) | E::Mem(..) | E::Idx(..) | E::Call(..)) && !matches!(e, E::Call(..)) }
 pub fn simp_all(e: &mut E) { e.walk_mut(&mut simp) }
+/// `e === k`, for `e` a tree of conditionals whose tests only read: in terms of the tests (`c ? 1 : d ? 2 : 0` is 2
+/// when `!c && d`, and `c ? x : 2` is 2 when `!c || x === 2`)
+fn cond_is(e: &E, k: &E) -> Option<E> {
+    match e {
+        E::Cond(c, x, y) => {
+            if !is_bool(c) || fx(c).writes { return None }
+            let (x, y) = (cond_is(x, k)?, cond_is(y, k)?);
+            let c = (**c).clone();
+            let mut r = match (&x, &y) {
+                (E::Bool(true), E::Bool(false)) => c,
+                (E::Bool(false), E::Bool(true)) => not(c),
+                (E::Bool(p), E::Bool(q)) if p == q => x.clone(),
+                (E::Bool(true), _) => bin("||", c, y),
+                (E::Bool(false), _) => bin("&&", not(c), y),
+                (_, E::Bool(true)) => bin("||", not(c), x),
+                (_, E::Bool(false)) => bin("&&", c, x),
+                // (no shorter than the comparison)
+                _ => return None,
+            };
+            simp(&mut r);
+            Some(r)
+        }
+        e if e.is_lit() => Some(E::Bool(lit_eq(e, k))),
+        e if !fx(e).writes => { let mut r = bin("===", e.clone(), k.clone()); simp(&mut r); Some(r) }
+        _ => None,
+    }
+}
+/// Does `r` being true make `l` true? For the tests of an enum's variants (rep.rs EnumAny): `typeof x === "number"`
+/// means `x !== null` and `typeof x !== "bigint"`, `$isDyn(x)` means `x !== null`.
+fn implies(r: &E, l: &E) -> bool {
+    let typeof_is = |e: &E| match e { E::Bin("===", t, s) => match (&**t, &**s) { (E::Un("typeof", x), E::Str(s)) => Some(((**x).clone(), s.clone())), _ => None }, _ => None };
+    let what = match r {
+        E::Call(g, a) if **g == glob("$isDyn") && a.len() == 1 => Some((a[0].clone(), None)),
+        _ => typeof_is(r).map(|(x, s)| (x, Some(s))),
+    };
+    let Some((x, s)) = what else { return false };
+    match l {
+        E::Bin("!==", y, n) if **n == E::Null && **y == x => s.as_deref() != Some("object"),
+        E::Bin("!==", t, k) => match (&**t, &**k) {
+            (E::Un("typeof", y), E::Str(k)) if **y == x => match &s { Some(s) => s != k, None => k != "object" && k != "function" },
+            _ => false,
+        },
+        _ => false,
+    }
+}
 /// The target of an assignment: its parts are values, but the target itself must stay a place.
 pub fn simp_lhs(l: &mut E) {
     for k in l.kids_mut() { simp_all(k) }
@@ -525,6 +575,13 @@ fn cleanup(f: &mut Func) -> bool {
             T::Switch(E::Cond(c, p, q), cs, d) if p.is_lit() && q.is_lit() => {
                 let find = |k: &E| cs.iter().find(|x| lit_eq(&x.0, k)).map(|x| x.1).or(*d);
                 match (find(p), find(q)) { (Some(x), Some(y)) => Some(T::If((**c).clone(), x, y)), _ => None }
+            }
+            // a chain of tests (an enum's discriminant, rep.rs EnumAny): the first test, then a switch on the rest
+            T::Switch(E::Cond(c, p, q), cs, d) if p.is_lit() && matches!(**q, E::Cond(..)) && !fx(c).writes && cs.iter().find(|x| lit_eq(&x.0, p)).map(|x| x.1).or(*d).is_some() => {
+                let x = cs.iter().find(|x| lit_eq(&x.0, p)).map(|x| x.1).or(*d).unwrap();
+                let (c, rest) = ((**c).clone(), Blk { s: vec![], t: T::Switch((**q).clone(), cs.clone(), *d) });
+                f.blocks.push(rest);
+                Some(T::If(c, x, f.blocks.len() - 1))
             }
             T::Switch(e, cs, d) if e.is_lit() => cs.iter().find(|x| lit_eq(&x.0, e)).map(|x| x.1).or(*d).map(T::Goto),
             T::Switch(e, cs, d) => {

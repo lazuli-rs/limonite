@@ -747,6 +747,9 @@ export class Dyn {
   // ($fk, $fm, $fn: $dynTailFn's)
   constructor(p, vt) { this.p = p; this.vt = vt; this.$fk = undefined; this.$fm = 0; this.$fn = undefined; }
 }
+// a trait object (a Dyn, or the function calling a `dyn Fn`'s slot), told from any other object: an enum kept as
+// its variants' values (rep.rs EnumAny)
+export const $isDyn = (x) => x instanceof Dyn || typeof x === "function";
 export const $dropDyn = (d) => { if (d.vt.$drop) d.vt.$drop(d.p); };
 export const $vtVoid = (f) => (p, ...a) => f(...a);
 export const $vtVal = (f) => (p, ...a) => f(p.$v, ...a);
