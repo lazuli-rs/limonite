@@ -31,7 +31,8 @@ fn ty(e: &E, vars: &[VarInfo]) -> Option<bool> {
         // one 64-bit operand makes it 64-bit, unless the other is wider: `(y << 64) | x` is a u128
         E::Bin("&" | "|" | "^", x, y) => if wide(x, vars) || wide(y, vars) { None } else { ty(x, vars).or_else(|| ty(y, vars)) },
         E::Bin(">>", x, _) => ty(x, vars),
-        E::Cond(_, x, y) => if wide(x, vars) || wide(y, vars) { None } else { ty(x, vars).or_else(|| ty(y, vars)) },
+        // both sides: one may be something else (`Ok(v)` or an Err, an enum's value or its other variant), unless a literal
+        E::Cond(_, x, y) => if wide(x, vars) || wide(y, vars) { None } else { match (ty(x, vars), ty(y, vars)) { (Some(a), _) if ty(y, vars).is_some() || big_lit(y).is_some() => Some(a), (None, Some(c)) if big_lit(x).is_some() => Some(c), _ => None } },
         _ => None,
     }
 }

@@ -992,7 +992,9 @@ fn local_copies(f: &mut Func) -> bool {
         for i in 0..f.blocks[bi].s.len() {
             let S::Assign(E::Var(a), E::Var(c)) = f.blocks[bi].s[i] else { continue };
             if a == c || f.vars[a].cell || f.vars[c].cell { continue }
-            if f.vars[a].name.is_some() && !f.vars[a].weak && (f.vars[c].name.is_none() || f.vars[c].weak) && !f.params.contains(&c) { f.vars[c] = f.vars[a].clone() }
+            // (`c` takes `a`'s name, but stays what it is: `c` may hold more than `a` does, as a Result does its Ok value,
+            // which is the same JS value, so a 64-bit `a` does not make `c` 64-bit; pairs.rs infers that when it is)
+            if f.vars[a].name.is_some() && !f.vars[a].weak && (f.vars[c].name.is_none() || f.vars[c].weak) && !f.params.contains(&c) { let big = f.vars[c].big; f.vars[c] = f.vars[a].clone(); f.vars[c].big = big }
             let n = f.blocks[bi].s.len();
             let in_arrow = |e: &E| { let mut h = false; e.walk(&mut |x| if matches!(x, E::Arrow(..)) && x.count(a) > 0 { h = true }); h };
             if f.blocks[bi].s.iter().any(|s| sexprs(s).into_iter().any(|e| in_arrow(e))) || f.blocks[bi].t.expr().is_some_and(|e| in_arrow(e)) { continue }
