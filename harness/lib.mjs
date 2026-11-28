@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const TC = "+nightly-2026-11-24";
 // LIMONITE_BACKEND: another build of the backend (to test a change while a long run uses the usual one)
-const BACKEND = process.env.LIMONITE_BACKEND ?? path.join(ROOT, "compiler/target/debug/librustc_codegen_js.dylib");
+const BACKEND = process.env.LIMONITE_BACKEND ?? path.join(ROOT, "compiler/target/debug", { darwin: "librustc_codegen_js.dylib", win32: "rustc_codegen_js.dll" }[process.platform] ?? "librustc_codegen_js.so");
 // LIMONITE_SYSROOT: the std built for it (build-sysroot.sh), as for limonite
 const SYSROOT = process.env.LIMONITE_SYSROOT ?? path.join(ROOT, "build/sysroot");
 const run = (cmd, args, opts = {}) => {

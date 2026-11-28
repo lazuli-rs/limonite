@@ -1,0 +1,78 @@
+# The crate survey: popular crates' own tests, natively and compiled to JS, test by test (survey/suites.mjs). Weekly
+# and on demand, one job per crate; then survey/REPORT.md, and the new results proposed as a pull request.
+name: survey
+on:
+  schedule:
+    - cron: "0 6 * * 1"   # Mondays, 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  crates:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        # the crates of survey/Cargo.toml's [dependencies]
+        run: echo "list=$(node -e 'const t=require("fs").readFileSync("survey/Cargo.toml","utf8").split("[dependencies]")[1]; console.log(JSON.stringify([...t.matchAll(/^([a-z0-9_-]+)\s*=/gm)].map(m=>m[1])))')" >> "$GITHUB_OUTPUT"
+
+  crate:
+    needs: crates
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        crate: ${{ fromJSON(needs.crates.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          rustup toolchain install nightly-2026-11-24 --profile minimal \
+            --component rust-src,rustc-dev,llvm-tools --target wasm32-unknown-unknown,wasm32-wasip1
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            compiler/target
+            build/sysroot
+            build/rust-src
+          key: limonite-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'compiler/**', 'patch-std.py', 'build-sysroot.sh') }}
+      - run: ./build-sysroot.sh
+      - run: (cd survey && cargo +nightly-2026-11-24 fetch)
+      - run: node survey/suites.mjs ${{ matrix.crate }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: result-${{ matrix.crate }}
+          path: survey/results/${{ matrix.crate }}.json
+
+  report:
+    needs: crate
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { pattern: result-*, path: survey/results, merge-multiple: true }
+      - run: node survey/suites.mjs --report
+      - name: Propose the results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --quiet -- survey && { echo "no change"; exit 0; }
+          branch="survey/$(date -u +%Y-%m-%d)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add survey/results survey/REPORT.md
+          git commit -m "survey: results of $(date -u +%Y-%m-%d)"
+          git push -u origin "$branch"
+          gh pr create --title "Crate survey: $(date -u +%Y-%m-%d)" --body-file survey/REPORT.md

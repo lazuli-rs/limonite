@@ -12,7 +12,8 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // LIMONITE_BACKEND: another build of the backend (to test a change while a long run uses the usual one)
-const BACKEND = process.env.LIMONITE_BACKEND ?? `${ROOT}/compiler/target/debug/librustc_codegen_js.dylib`;
+// (the backend is a dynamic library: .dylib on macOS, .so on Linux)
+const BACKEND = process.env.LIMONITE_BACKEND ?? `${ROOT}/compiler/target/debug/${{ darwin: "librustc_codegen_js.dylib", win32: "rustc_codegen_js.dll" }[process.platform] ?? "librustc_codegen_js.so"}`;
 // LIMONITE_SYSROOT: another std built for it (build-sysroot.sh), for a backend change that needs one
 const SYSROOT = process.env.LIMONITE_SYSROOT ?? `${ROOT}/build/sysroot`;
 const FLAGS = [

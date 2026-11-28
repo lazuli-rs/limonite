@@ -43,7 +43,11 @@ s = set_body(s, "fn extend_trusted(&mut self, iterator: impl iter::TrustedLen<It
 wr(p, s)
 # ---- HashMap: 32-bit groups (wasm32 normally picks 64-bit ones). Internal to hashbrown.
 import glob
-hb = sorted(glob.glob(os.path.expanduser("~/.cargo/registry/src/index.crates.io-*/hashbrown-0.17.1")))[0]
+def find_hashbrown(): return sorted(glob.glob(os.path.join(os.environ.get("CARGO_HOME", os.path.expanduser("~/.cargo")), "registry/src/index.crates.io-*/hashbrown-0.17.1")))
+# (std's own dependencies, fetched by cargo when this machine has none yet: its lock file pins hashbrown 0.17.1)
+if not find_hashbrown():
+    subprocess.check_call(["cargo", "+nightly-2026-11-24", "fetch", "--locked", "--manifest-path", src + "/library/Cargo.toml"])
+hb = find_hashbrown()[0]
 if not os.path.exists(lib + "hashbrown"): shutil.copytree(hb, lib + "hashbrown")
 p = "/src/control/group/generic.rs"; s = open(hb + p).read()
 assert s.count('        target_arch = "wasm32",\n') == 1

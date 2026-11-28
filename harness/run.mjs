@@ -30,7 +30,7 @@ let jsBad = 0;
 if (jsList.length) {
   // the js crates must be built by the current backend against the current sysroot
   const lib = path.join(ROOT, "build/crates/libjs.rlib"), age = (f) => (fs.existsSync(f) ? fs.statSync(f).mtimeMs : Infinity);
-  const inputs = [process.env.LIMONITE_BACKEND ?? path.join(ROOT, "compiler/target/debug/librustc_codegen_js.dylib"), path.join(ROOT, "build/sysroot/lib/rustlib/wasm32-unknown-unknown/lib"), ...fs.readdirSync(path.join(ROOT, "crates")).map((f) => path.join(ROOT, "crates", f))];
+  const inputs = [process.env.LIMONITE_BACKEND ?? path.join(ROOT, "compiler/target/debug", { darwin: "librustc_codegen_js.dylib", win32: "rustc_codegen_js.dll" }[process.platform] ?? "librustc_codegen_js.so"), path.join(ROOT, "build/sysroot/lib/rustlib/wasm32-unknown-unknown/lib"), ...fs.readdirSync(path.join(ROOT, "crates")).map((f) => path.join(ROOT, "crates", f))];
   if (!fs.existsSync(lib) || inputs.some((f) => age(f) > age(lib))) {
     const r = spawnSync(path.join(ROOT, "build-crates.sh"), { encoding: "utf8" });
     if (r.status !== 0) { console.log("FAIL build-crates.sh\n" + r.stderr.slice(0, 1500)); process.exit(1); }
@@ -59,7 +59,9 @@ const crateList = fs.existsSync(crateRoot) ? fs.readdirSync(crateRoot).filter((d
 for (const d of crateList) {
   const dir = path.join(crateRoot, d), p = [];
   const name = fs.readFileSync(path.join(dir, "Cargo.toml"), "utf8").match(/^name = "([^"]+)"/m)[1];
-  const b = spawnSync("node", [path.join(ROOT, "bin/limonite.mjs"), "build", "--offline"], { cwd: dir, encoding: "utf8", timeout: 900000 });
+  let b = spawnSync("node", [path.join(ROOT, "bin/limonite.mjs"), "build", "--offline"], { cwd: dir, encoding: "utf8", timeout: 900000 });
+  // (offline, the dependencies this machine already has; a fresh one, CI's, downloads them once)
+  if (b.status !== 0 && /no matching package|failed to download|offline/.test(b.stderr)) b = spawnSync("node", [path.join(ROOT, "bin/limonite.mjs"), "build"], { cwd: dir, encoding: "utf8", timeout: 900000 });
   const out = path.join(dir, "target/js", name + ".js");
   if (b.status !== 0 || !fs.existsSync(out)) p.push("does not compile: " + (b.stderr || "").split("\n").filter((l) => /^error/.test(l)).slice(0, 5).join("\n"));
   else {

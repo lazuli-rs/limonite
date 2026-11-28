@@ -1,0 +1,10 @@
+# Differences between a crate's tests compiled to JS and run natively that are known, each with why. survey/suites.mjs
+# sorts every difference by these (survey/REPORT.md): what is listed here is explained, the rest is not. The published
+# figure stays the raw one (same as native); this list says what the rest is.
+#
+# [[difference]]
+# crate = "once_cell"
+# tests = ["it::sync::*"]          # test names as libtest prints them; `*` stands for any text
+# category = "threads"             # threads | unwinding | pointer-width | filesystem | processes | debug-assertions | ...
+# reason = "..."                   # one or two sentences: why it differs and why that is expected
+# link = "docs/PROTOTYPE.md#..."   # optional: where it is discussed
