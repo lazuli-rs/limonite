@@ -16,16 +16,18 @@ case "$(uname)" in Darwin) LIB=librustc_codegen_js.dylib;; MINGW*|MSYS*|CYGWIN*)
 NAME=limonite-$VERSION-$HOST
 echo "bundle: $NAME"
 
+# cargo's folder (its registry holds the crates.io sources that builds name)
+CARGO_DIR=$(mkdir -p "${CARGO_HOME:-$HOME/.cargo}" && cd "${CARGO_HOME:-$HOME/.cargo}" && pwd)
+
 # the backend: a release build whose paths say nothing of this machine
-FLAGS="--remap-path-prefix=$HOME=~ --remap-path-prefix=$ROOT=limonite"
+FLAGS="--remap-path-prefix=$HOME=~ --remap-path-prefix=$CARGO_DIR/registry/src=/rust/deps --remap-path-prefix=$ROOT=limonite"
 [ "$(uname)" = Darwin ] && FLAGS="$FLAGS -Clink-arg=-Wl,-install_name,@rpath/$LIB"
 (cd compiler && RUSTFLAGS="$FLAGS" CARGO_TARGET_DIR="$OUT/target" cargo build --release -q)
 BACKEND="$OUT/target/release/$LIB"
 
-# std, built with that backend; its dependencies from crates.io named as the official std names them (/rust/deps)
-SFLAGS=""
-for d in "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/; do SFLAGS="$SFLAGS --remap-path-prefix=${d%/}=/rust/deps"; done
-LIMONITE_BACKEND="$BACKEND" LIMONITE_SYSROOT="$OUT/sysroot" LIMONITE_SYSROOT_FLAGS="$SFLAGS" ./build-sysroot.sh
+# std, built with that backend; its dependencies from crates.io under /rust/deps, as the official std names them. (The
+# whole registry folder: on a fresh machine it doesn't exist until this build downloads into it.)
+LIMONITE_BACKEND="$BACKEND" LIMONITE_SYSROOT="$OUT/sysroot" LIMONITE_SYSROOT_FLAGS="--remap-path-prefix=$CARGO_DIR/registry/src=/rust/deps" ./build-sysroot.sh
 
 # the bundle, in the repository's layout (bin/limonite.mjs finds lib/ and sysroot/ beside itself)
 D="$OUT/$NAME"
@@ -40,7 +42,7 @@ cp LICENSE-MIT LICENSE-APACHE "$D/"
 printf '{ "version": "%s", "host": "%s", "toolchain": "%s" }\n' "$VERSION" "$HOST" "$TC" > "$D/bundle.json"
 
 # nothing of this machine in it
-LEAK=$(grep -rlaF -e "$HOME" -e "$ROOT" -e "$OUT" "$D" || true)
+LEAK=$(grep -rlaF -e "$HOME" -e "$ROOT" -e "$OUT" -e "$CARGO_DIR" "$D" || true)
 if [ -n "$LEAK" ]; then echo "bundle: refused, these files name this machine's paths:"; echo "$LEAK"; exit 1; fi
 
 (cd "$OUT" && tar -czf "$NAME.tar.gz" "$NAME" && (command -v sha256sum >/dev/null && sha256sum "$NAME.tar.gz" || shasum -a 256 "$NAME.tar.gz") > "$NAME.tar.gz.sha256")
