@@ -14,6 +14,8 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
 
 ## Correctness
 
+* **`Box<String>::clone()`** compiles to `undefined.$v = $owned(..)` and throws (`Box::new(String::from("hi")).clone()`).
+
 * **The address of a reference to a plain value** that arrived as an argument or return value (4 survey tests: slab,
   once_cell): such references are the value itself, and taking their address is refused. Fixing it means giving only
   the references whose address is taken a pointer form, across calls. Deferred as the riskiest change left.
@@ -36,9 +38,15 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
 
 ## Size and speed
 
-* **Smaller output.** `docs/agents/COMPILER-SIZE.md` is the brief: the Lazuli counter is 37.8 KB brotli where Solid's
-  own is 12.3 KB. Leads: enums as plain JS values, structured control flow (never from anything named `structurizer`:
-  LGPL), panic sites, rt.js, capture-free closures.
+* **Smaller output.** `docs/agents/COMPILER-SIZE.md` is the brief and `COMPILER-SIZE.log.md` the rounds so far: the
+  Lazuli counter is 38.0 KB brotli where Solid's own is 12.3 KB. Round 1 (enums as plain JS values, rep.rs `EnumAny`)
+  saved 0.4%. Next, by expected size: structured control flow (1,077 labelled blocks in the counter; never from
+  anything named `structurizer`: LGPL), panic sites (58, 7.5 KB), port's JS handles as values the backend can trust to
+  be non-null objects (then `Option<Array|Map|..>` and Lazuli's `Disposal` become plain values too: a change to port's
+  types, so Lazuli's), rt.js, capture-free closures.
+* **TypeIds that compare with `===`:** every TypeId is an array of address objects compared word by word (`$tidEq`), and
+  port's `value_to_js` compares a value's with up to 15. Most of what's left of Lazuli's store-write cost (found by its
+  Solid timing test) is that and garbage collection.
 * **Slow spots:** `u128` (BigInt: ppv-lite86), num-bigint, ryu; a size regression of about 900 bytes per program from
   `Vec::retain` through `$copy`; the `words` benchmark (91 ms → 128 ms).
 
