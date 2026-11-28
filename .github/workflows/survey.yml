@@ -81,7 +81,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git diff --quiet -- survey && { echo "no change"; exit 0; }
+          # (only when an outcome changed: not for the Limonite version and date each result records)
+          changes=$(node survey/changed.mjs) || { echo "no outcome changed: nothing to propose"; exit 0; }
           branch="survey/$(date -u +%Y-%m-%d)"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -89,4 +90,5 @@ jobs:
           git add survey/results survey/REPORT.md
           git commit -m "survey: results of $(date -u +%Y-%m-%d)"
           git push -u origin "$branch"
-          gh pr create --title "Crate survey: $(date -u +%Y-%m-%d)" --body-file survey/REPORT.md
+          { echo "What changed:"; echo; echo "$changes" | sed 's/^/* /'; echo; cat survey/REPORT.md; } > /tmp/body.md
+          gh pr create --title "Crate survey: $(date -u +%Y-%m-%d)" --body-file /tmp/body.md

@@ -1,0 +1,69 @@
+# Limonite's drop-ins and libraries, shown on its site (lazuli-rs.github.io/limonite/drop-ins). Suggest one with the
+# site's "Suggest one" button (this repository's issue form), or add it here in a pull request.
+#
+#   kind      "drop-in": a crate with the same name and API as a crates.io one, which Limonite patches in for JS builds;
+#             "library": something made for Limonite
+#   name, what, link, by: what it is called, one line on what it gives, where it lives, who maintains it
+#   replaces  (drop-ins) what it stands in for, with its version
+
+[[entry]]
+kind = "drop-in"
+name = "wasm-bindgen"
+replaces = "wasm-bindgen 0.2"
+what = "JsValue is the JS value itself, with no handle table: JsCast, Closure, #[wasm_bindgen] exports and extern blocks."
+link = "https://github.com/lazuli-rs/limonite/tree/main/crates/wasm-bindgen"
+by = "lazuli-rs"
+
+[[entry]]
+kind = "drop-in"
+name = "js-sys"
+replaces = "js-sys 0.3"
+what = "JS built-ins as JS values, with the original's names."
+link = "https://github.com/lazuli-rs/limonite/tree/main/crates/js-sys"
+by = "lazuli-rs"
+
+[[entry]]
+kind = "drop-in"
+name = "wasm-bindgen-futures"
+replaces = "wasm-bindgen-futures 0.4"
+what = "Rust futures on the JS event loop (spawn_local), and JS Promises as futures (JsFuture)."
+link = "https://github.com/lazuli-rs/limonite/tree/main/crates/wasm-bindgen-futures"
+by = "lazuli-rs"
+
+[[entry]]
+kind = "drop-in"
+name = "wasm-bindgen-test"
+replaces = "wasm-bindgen-test 0.3"
+what = "#[wasm_bindgen_test] tests run as ordinary tests, with limonite test."
+link = "https://github.com/lazuli-rs/limonite/tree/main/crates/wasm-bindgen-test"
+by = "lazuli-rs"
+
+[[entry]]
+kind = "drop-in"
+name = "getrandom"
+replaces = "getrandom 0.2.17"
+what = "Random bytes from the browser's crypto.getRandomValues, through Limonite's runtime."
+link = "https://github.com/lazuli-rs/limonite/tree/main/crates/getrandom02"
+by = "lazuli-rs"
+
+[[entry]]
+kind = "drop-in"
+name = "os_pipe, rusty-fork, wait-timeout"
+replaces = "os_pipe 1.2.2, rusty-fork 0.3.1, wait-timeout 0.2.1"
+what = "Build and report Unsupported where there are no processes, so the crates whose tests use them compile for JS."
+link = "https://github.com/lazuli-rs/limonite/tree/main/crates"
+by = "lazuli-rs"
+
+[[entry]]
+kind = "library"
+name = "limonite-port"
+what = "Portable types: the real JS built-ins (Map, fetch, promises, timers) on the web, Rust implementations natively."
+link = "https://github.com/lazuli-rs/limonite/tree/main/port"
+by = "lazuli-rs"
+
+[[entry]]
+kind = "library"
+name = "limonite-wasm"
+what = "#[wasm]: a function of an ordinary crate that runs as WebAssembly on the web, and as itself natively."
+link = "https://github.com/lazuli-rs/limonite/tree/main/crates/limonite-wasm"
+by = "lazuli-rs"
