@@ -23,9 +23,12 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
   the references whose address is taken a pointer form, across calls. Deferred as the riskiest change left.
 * **Unwinding.** `catch_unwind` (48 survey tests) needs `panic = unwind`. Decide between rewriting those tests to run
   under abort (docs/TEST-CORPUS.md) and supporting unwinding.
-* **A correctness gap in formatting:** `format_args!` that the optimizer doesn't turn into a template goes through the
-  runtime path, where a formatter's error panics instead of returning `Err(fmt::Error)` (`tests/fmterr.rs` under
-  `JS_NOOPT`).
+* **Text before a formatting error:** when a `Display` returns `Err`, `write!` returns the Err, but the text written
+  before it isn't kept (natively, a `String` has it; `println!` has printed it). The Arguments are formatted as one
+  string, which a failure discards.
+* **Under `JS_NOOPT`** (no optimizer, for telling a lowering bug from an optimizer bug), `tests/ptrmath.rs` fails: a
+  pointer difference between pointers it takes as unrelated. Cargo doesn't see `JS_NOOPT`, so clear a jscrate's
+  `target/` when switching.
 * **Not run yet:** the torture tests and gates 3 and 4 of docs/DESIGN.md; the optimizer passes are tested by programs,
   not proven or fuzzed.
 

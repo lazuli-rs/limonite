@@ -50,11 +50,6 @@ Measure each one yourself. These are leads, not promises.
      out);
    * the Err class for `Result<.., Thrown>` could hold the Thrown's fields directly.
 
-* A correctness gap, found while adding source maps: `format_args!` that the optimizer doesn't turn into a template
-  goes through the runtime `$args`/`$show` path. There a formatter's error is a panic (`$fmtFailed`), not the
-  `Err(fmt::Error)` the program should see. `tests/fmterr.rs` fails that way under `JS_NOOPT`. Fix it; it isn't
-  about size, but it's in your area.
-
 Not yours: `Signal<Vec<T>>::get` cloning the whole Vec on every read (the lazuli repository's facade). It is TodoMVC's biggest speed
 cost; report it if you measure it, but leave the facade alone.
 

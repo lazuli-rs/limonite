@@ -580,6 +580,8 @@ impl Pr<'_> {
             E::Idx(o, i) => format!("{}[{}]", self.p(o, 18), self.e(i)),
             E::Call(f, a) if **f == glob("$postinc") => format!("{}++", self.p(&a[0], 18)),
             E::Call(f, a) if **f == glob("$await") => format!("await {}", self.p(&a[0], 15)),
+            // the try around formatting (shims.rs, Arguments::new) runs its argument inside: `$fmtTry(() => x)`
+            E::Call(f, a) if **f == E::Glob("$fmtTry".into()) && a.len() == 1 => format!("$fmtTry(() => {})", self.p(&a[0], 2)),
             E::Call(f, a) => format!("{}({})", self.p(f, 18), self.args(a)),
             E::New(c, a) => format!("new {c}({})", self.args(a)),
             E::Bin(op, x, y) => {
@@ -610,7 +612,9 @@ impl Pr<'_> {
                 o + "`"
             }
             E::Fmt(ps, a) => {
-                let ps: Vec<String> = ps.iter().map(|p| match p { Piece::Lit(l) => escape(l), Piece::Arg { index, spec } => match spec { None => index.to_string(), Some(s) => format!("[{index}, {s}]") } }).collect();
+                let ps: Vec<String> = ps.iter().map(|p| match p { Piece::Lit(l) => escape(l), Piece::Arg { index, spec } => match spec { None => index.to_string(),
+                    // a width or precision taken from an argument (`{:1$}`, `{:.*}`): `"@k"`, which $args reads from it
+                    Some(s) => format!("[{index}, {}]", s.split(", ").map(|x| if x.starts_with('@') { escape(x) } else { x.to_string() }).collect::<Vec<_>>().join(", ")) } }).collect();
                 format!("$args([{}], {})", ps.join(", "), self.p(a, 2))
             }
             E::Inline(ps) => {

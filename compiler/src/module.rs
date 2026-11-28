@@ -661,7 +661,8 @@ fn compile_pass<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crate:
         extra.push(("$sink".into(), format!("const $sink = {{ {} }};\n", ms.join(", "))));
         extra.push(("$formatter".into(), format!("const $formatter = (buf, flags, width, precision) => new {}({});\n", cx.class(t), args.join(", "))));
         // format_args! the optimizer did not turn into a template (JS_NOOPT, JS_SKIP): its pieces at run time
-        extra.push(("$args".into(), "const $args = (ps, a) => ps.map((p) => (typeof p === \"string\" ? p : Array.isArray(p) ? $show(a[p[0]].v, a[p[0]].f, p[1], p[2], p[3]) : $show(a[p].v, a[p].f))).join(\"\");\n".into()));
+        // (a width or precision `"@k"` is argument k's value: Argument::from_usize is the number itself)
+        extra.push(("$args".into(), "const $args = (ps, a) => {\n  const n = (x) => (typeof x === \"string\" ? a[x.slice(1)] : x);\n  return ps.map((p) => (typeof p === \"string\" ? p : Array.isArray(p) ? $show(a[p[0]].v, a[p[0]].f, p[1], n(p[2]), n(p[3])) : $show(a[p].v, a[p].f))).join(\"\");\n};\n".into()));
         extra.push(("$show".into(), "const $show = (v, f, flags = 0x60000020, width = 0, precision = 0) => {\n  const p = { s: \"\" };\n  if (f(v, $formatter(new Dyn(p, $sink), flags, width, precision)) === 1) $fmtFailed();\n  return p.s;\n};\n".into()));
     }
     if let Some(t) = *cx.loc_ty.borrow() {

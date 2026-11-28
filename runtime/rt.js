@@ -846,9 +846,9 @@ const encode = (s) => {
   for (let i = 0; i < n; i++) { const c = s.charCodeAt(i); if (c > 127) return enc.encode(s); b[i] = c; }
   return b;
 };
-export const $string = (s) => new Text(typeof s === "string" ? s : $str(s));
+export const $string = (s) => new Text(typeof s === "string" ? s : s === $fmtFail ? $fmtFailed() : $str(s));
 // fmt::Arguments::as_str: the &'static str of a literal, None for formatted text
-export const $argsStr = (a) => (typeof a === "string" ? null : a);
+export const $argsStr = (a) => (typeof a === "string" || a === $fmtFail ? null : a);
 export const $stringFrom = (s) => new Text(s.isWellFormed() ? s : s.toWellFormed()); // from JS, which allows lone surrogates
 export const $owned = (s) => (s instanceof Text && s.js !== null ? new Text(s.js) : new Vec(s.b.slice(s.o, s.o + s.len), s.len));
 export const $reserve = (v, n) => (v instanceof Text ? v.reserveText(n) : v.reserve(v.len, n));
@@ -1017,10 +1017,10 @@ export function $fixed(x, d) {
 // ---- output, panics
 let line = "", sink = null; // the test runner collects a test's output in `sink`
 const out = (s) => (sink ? sink.push(s) : console.log(s)), err = (s) => (sink ? sink.push(s) : console.error(s));
-export function $print(s) { line += s; const i = line.lastIndexOf("\n"); if (i >= 0) { out(line.slice(0, i)); line = line.slice(i + 1); } }
-export function $println(s) { if (line === "") out(String(s)); else $print(s + "\n"); }
+export function $print(s) { if (s === $fmtFail) printFailed(); line += s; const i = line.lastIndexOf("\n"); if (i >= 0) { out(line.slice(0, i)); line = line.slice(i + 1); } }
+export function $println(s) { if (s === $fmtFail) printFailed(); if (line === "") out(String(s)); else $print(s + "\n"); }
 let eline = "";
-export function $eprint(s) { eline += s; const i = eline.lastIndexOf("\n"); if (i >= 0) { err(eline.slice(0, i)); eline = eline.slice(i + 1); } }
+export function $eprint(s) { if (s === $fmtFail) printFailed(); eline += s; const i = eline.lastIndexOf("\n"); if (i >= 0) { err(eline.slice(0, i)); eline = eline.slice(i + 1); } }
 // bytes written to std's stdout/stderr, decoded as UTF-8 a piece at a time
 const utf8 = { out: new TextDecoder(), err: new TextDecoder() };
 export function $writeOut(s) { $print(utf8.out.decode(s.b.subarray(s.o, s.o + s.len), { stream: true })); }
@@ -1030,7 +1030,12 @@ export class RustPanic extends Error {}
 // it is the panic std has for it
 class FmtErr extends RustPanic {}
 export function $fmtFailed() { throw new FmtErr("panicked at library/alloc/src/fmt.rs:658:14:\na formatting trait implementation returned an error when the underlying stream did not: Error"); }
-export function $fmtTry(f) { try { return f(); } catch (e) { if (e instanceof FmtErr) return null; throw e; } }
+// fmt::Arguments whose formatting failed: core::fmt::write gives Err for them; anything that takes their text panics
+class FmtFail { toString() { $fmtFailed(); } }
+export const $fmtFail = new FmtFail();
+export function $fmtTry(f) { try { return f(); } catch (e) { if (e instanceof FmtErr) return $fmtFail; throw e; } }
+// print! and eprint! of Arguments whose formatting failed: std's panic for it
+const printFailed = () => $panic("a formatting trait implementation returned an error when the underlying stream did not", "library/core/src/io/write.rs:411:17");
 const capacityOverflow = () => $panic("capacity overflow", "library/alloc/src/raw_vec/mod.rs:29:5");
 export function $panic(msg, loc) { throw new RustPanic(`panicked at ${loc}:\n${msg}`); }
 export function $oob(i, n, loc) { $panic(`index out of bounds: the len is ${n} but the index is ${i}`, loc); }

@@ -366,6 +366,18 @@ pub fn simp(e: &mut E) {
             (E::Glob(g), [E::Ref(p), n, ..]) if g == "$padd" => match &**p { E::Idx(o, i) => { let mut s = bin("+", (**i).clone(), n.clone()); simp(&mut s); Some(E::Ref(b(idx((**o).clone(), s)))) } _ => None },
             (E::Glob(g), [E::Ref(p), n]) if g == "$slice" => match &**p { E::Idx(o, i) => Some(E::New("Slice".into(), vec![(**o).clone(), (**i).clone(), n.clone()])), _ => None },
             (E::Glob(g), [E::Ref(p), ..]) if g == "$vecFrom" => match &**p { E::Idx(o, i) if **i == E::Num(0.0) => Some(E::New("Vec".into(), vec![(**o).clone(), E::Num(0.0)])), _ => None },
+            // formatting that cannot fail needs no try (numbers and text); nor does format! or panic!, which panic
+            // as an uncaught failure does (`$fmtFailed`)
+            (E::Glob(g), [x]) if g == "$fmtTry" && !may_fail_fmt(x) => Some(x.clone()),
+            (E::Glob(g), [E::Call(h, k), rest @ ..]) if (g == "$string" || g == "$panic") && **h == glob("$fmtTry") && k.len() == 1 => {
+                let mut a = vec![k[0].clone()]; a.extend(rest.iter().cloned()); Some(call(g, a))
+            }
+            // print!("..\n") that may fail: println, the try kept (print! panics with its own message)
+            (E::Glob(g), [E::Call(h, k)]) if g == "$print" && **h == glob("$fmtTry") && matches!(k.as_slice(), [E::Tmpl(ps)] if matches!(ps.last(), Some(Part::Lit(l)) if l.ends_with('\n'))) => {
+                let [E::Tmpl(ps)] = k.as_slice() else { unreachable!() };
+                let mut ps = ps.clone(); let Some(Part::Lit(l)) = ps.pop() else { unreachable!() }; let n = l[..l.len() - 1].to_string(); if !n.is_empty() || ps.is_empty() { ps.push(Part::Lit(n)) }
+                Some(call("$println", vec![call("$fmtTry", vec![E::Tmpl(ps)])]))
+            }
             (E::Glob(g), [E::Tmpl(ps)]) if g == "$print" => match ps.last() { Some(Part::Lit(l)) if l.ends_with('\n') => {
                 let mut ps = ps.clone(); let n = l[..l.len() - 1].to_string(); ps.pop(); if !n.is_empty() || ps.is_empty() { ps.push(Part::Lit(n)) }
                 Some(call("$println", vec![E::Tmpl(ps)])) } _ => None },
@@ -410,6 +422,12 @@ pub fn simp(e: &mut E) {
         _ => None,
     };
     if let Some(n) = new { *e = n; simp(e); }
+}
+/// Whether formatting `e` may run a formatting impl that returns Err (`$show`, `$args`), or anything else unknown
+fn may_fail_fmt(e: &E) -> bool {
+    let mut y = false;
+    e.walk(&mut |x| match x { E::Fmt(..) | E::FmtArg(..) | E::Inline(_) | E::Arrow(..) => y = true, E::Call(g, _) if !pure_fn(g) => y = true, _ => {} });
+    y
 }
 /// `{:.N}` with no other options: N
 fn fixed(s: &str) -> Option<u32> { if s.contains('@') { return None } let v: Vec<u32> = s.split(", ").map(|x| x.parse().unwrap_or(0)).collect(); if v.len() == 3 && v[1] == 0 && v[0] == 0x7000_0020 { Some(v[2]) } else { None } }
@@ -1057,33 +1075,6 @@ fn scalarize(f: &mut Func) -> bool {
 /// `LITn.slice()[i]` read as a value is `LITn[i]`: an element of a fresh copy of a constant table (memchr's byte ranks)
 /// without copying the table. Not inside an assignment's target or a pointer (`&LITn.slice()[i]` names a place in the
 /// copy, which may be written).
-/// `write!` formats its arguments inside `$fmtTry(() => args)`, so a Display that returns Err becomes write's Err. When
-/// the arguments were formatted earlier into a local used only there, the try moves to where they are formatted.
-fn fmt_tries(f: &mut Func) -> bool {
-    fn is_try(e: &E) -> Option<V> {
-        let E::Call(g, a) = e else { return None };
-        if **g != glob("$fmtTry") || a.len() != 1 { return None }
-        match &a[0] { E::Arrow(ps, body, Some(r)) if ps.is_empty() && body.is_empty() => match &**r { E::Var(v) => Some(*v), _ => None }, _ => None }
-    }
-    fn shows(e: &E) -> bool { let mut y = false; e.walk(&mut |x| if let E::Call(g, _) = x { if **g == glob("$show") { y = true } }); y }
-    let c = counts(f);
-    let mut want: Vec<V> = vec![];
-    for bl in &f.blocks { for s in &bl.s { for e in sexprs(s) { e.walk(&mut |x| if let Some(v) = is_try(x) { want.push(v) }) } } }
-    want.retain(|&v| c.defs[v] == 1 && c.uses[v] == 1 && !f.vars[v].cell && !f.params.contains(&v));
-    if want.is_empty() { return false }
-    let mut done: Vec<V> = vec![];
-    for bl in f.blocks.iter_mut() { for s in bl.s.iter_mut() {
-        if let S::Assign(E::Var(v), e) = s { if want.contains(v) && shows(e) && is_try(e).is_none() {
-            let x = std::mem::replace(e, E::Undef);
-            *e = call("$fmtTry", vec![E::Arrow(vec![], vec![], Some(Box::new(x)))]);
-            done.push(*v);
-        } }
-    } }
-    if done.is_empty() { return false }
-    fn unwrap(e: &mut E, done: &[V]) { if let Some(v) = is_try(e) { if done.contains(&v) { *e = E::Var(v); return } } for k in e.kids_mut() { unwrap(k, done) } }
-    for bl in f.blocks.iter_mut() { for s in bl.s.iter_mut() { if let S::Assign(E::Var(v), _) = s { if done.contains(v) { continue } } for e in sexprs_mut(s) { unwrap(e, &done) } } }
-    true
-}
 fn table_reads(f: &mut Func) -> bool {
     fn is_copy(a: &E) -> Option<E> {
         if let E::Call(m, k) = a { if k.is_empty() { if let E::Mem(o, g) = &**m { if g == "slice" && matches!(&**o, E::Glob(l) if l.starts_with("LIT")) { return Some((**o).clone()) } } } }
@@ -1527,7 +1518,6 @@ pub fn optimize(f: &mut Func) {
         if !skip("local_copies") { ch |= local_copies(f) }
         if !skip("array_copies") { ch |= array_copies(f) }
         if !skip("table_reads") { ch |= table_reads(f) }
-        if !skip("fmt_tries") { ch |= fmt_tries(f) }
         if !skip("forward") { ch |= forward(f) }
         if !skip("diamonds") { ch |= diamonds(f) }
         if !skip("known_fields") { ch |= known_fields(f) }

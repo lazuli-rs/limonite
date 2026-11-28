@@ -327,7 +327,16 @@ pub fn shim<'tcx>(f: &mut F<'_, 'tcx>, key: &'static str, inst: Instance<'tcx>, 
         }
         "core::fmt::rt::Argument::from_usize" => x(0),
         "core::fmt::Arguments::new" => match x(0) {
-            E::Glob(g) => { let by = cx.byte_data(&g).ok_or("format template")?; E::Fmt(decode_template(&by)?, b(x(1))) }
+            // formatted inside `$fmtTry` (printed `$fmtTry(() => ..)`, tree.rs): a Display that returns Err stops the
+            // formatting, and the Arguments become `$fmtFail`, which core::fmt::write gives back as Err wherever the
+            // Arguments went (js.rs `simp` drops the try where nothing in it can fail)
+            E::Glob(g) => {
+                let by = cx.byte_data(&g).ok_or("format template")?;
+                let ps = decode_template(&by)?;
+                let args = ps.iter().any(|p| matches!(p, crate::js::Piece::Arg { .. }));
+                let fm = E::Fmt(ps, b(x(1)));
+                if args { call("$fmtTry", vec![fm]) } else { fm }
+            }
             _ => return Err("format template is not a constant".into()),
         },
         // `format_args!("literal")` stays the &str itself, so `as_str()` can give it back; formatted ones are JS strings
@@ -341,11 +350,11 @@ pub fn shim<'tcx>(f: &mut F<'_, 'tcx>, key: &'static str, inst: Instance<'tcx>, 
         "core::fmt::write" => {
             let m = fmt_trait(cx.tcx, "Write").and_then(|t| cx.tcx.associated_items(t).in_definition_order().find(|i| i.name().as_str() == "write_str").map(|i| i.def_id)).ok_or("fmt::Write")?;
             let o = stable(f, x(0));
-            // a formatting impl that returns Err stops the formatting (`$show` throws), and write returns that Err
+            // Arguments whose formatting failed (`$fmtFail`, see Arguments::new): write returns that Err
             let Kind::EnumNum = cx.kind(dt) else { return Err(format!("fmt::Result as {:?}", cx.kind(dt))) };
             let t = f.tmp();
-            f.cur.push(S::Assign(E::Var(t), call("$fmtTry", vec![E::Arrow(vec![], vec![], Some(b(x(1))))])));
-            E::Cond(b(E::Bin("===", b(E::Var(t)), b(E::Null))), b(cx.discr(dt, rustc_abi::VariantIdx::from_usize(1))), b(E::Call(b(E::Mem(b(mem(o.clone(), "vt")), cx.method(m))), vec![mem(o, "p"), call("$text", vec![E::Var(t)])])))
+            f.cur.push(S::Assign(E::Var(t), x(1)));
+            E::Cond(b(E::Bin("===", b(E::Var(t)), b(glob("$fmtFail")))), b(cx.discr(dt, rustc_abi::VariantIdx::from_usize(1))), b(E::Call(b(E::Mem(b(mem(o.clone(), "vt")), cx.method(m))), vec![mem(o, "p"), call("$text", vec![E::Var(t)])])))
         }
         "<str as PartialEq>::eq" | "<alloc::string::String as PartialEq>::eq" => { if matches!(cx.kind(a[1].1), Kind::Slice(_)) || matches!(cx.kind(a[1].1), Kind::Ref(_)) { call("$streq", vec![x(0), x(1)]) } else { return Ok(None) } }
         // ------------------------------------------------ panics
