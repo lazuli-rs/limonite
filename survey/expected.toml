@@ -5,7 +5,7 @@
 # [[difference]]
 # crate = "once_cell"
 # tests = ["it::sync::*"]          # test names as libtest prints them; `*` stands for any text
-# category = "threads"             # threads | unwinding | pointer-width | filesystem | processes | debug-assertions | ...
+# category = "threads"             # threads | unwinding | pointer-width | filesystem | processes | ...
 # reason = "..."                   # one or two sentences: why it differs and why that is expected
 # link = "docs/PROTOTYPE.md#..."   # optional: where it is discussed
 
@@ -26,12 +26,6 @@ crate = "arrayvec"
 tests = ["test_drop_panics"]
 category = "unwinding"
 reason = "It catches a panic with catch_unwind, which needs panic=unwind; Limonite builds with panic=abort, so the caught panic stops the test instead."
-
-[[difference]]
-crate = "bytes"
-tests = ["buf::buf_impl::tests::sign_extend_more_than_eight_bytes_panics_in_debug"]
-category = "debug-assertions"
-reason = "The test exists only with debug assertions: the native run is a debug build, the JS run a release one."
 
 [[difference]]
 crate = "bytes"
@@ -200,12 +194,6 @@ crate = "rand"
 tests = ["rngs::xoshiro256plusplus::tests::reference", "rngs::xoshiro256plusplus::tests::stable_seed_from_u64_and_from_seed"]
 category = "pointer-width"
 reason = "The test is #[cfg(target_pointer_width = \"64\")] (or not for 16 and 32 bits): a size or capacity check that doesn't exist on Limonite's 32-bit target."
-
-[[difference]]
-crate = "ropey"
-tests = ["tree::node_children::tests::search_char_idx_02", "tree::node_children::tests::search_line_break_idx_04"]
-category = "debug-assertions"
-reason = "The test exists only with debug assertions: the native run is a debug build, the JS run a release one."
 
 [[difference]]
 crate = "ropey"

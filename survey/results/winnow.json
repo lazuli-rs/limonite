@@ -1,12 +1,52 @@
 {
  "crate": "winnow",
  "version": "0.7.15",
- "limonite": "af475b9",
+ "limonite": "6849d47",
  "date": "2026-11-28",
  "native": 310,
  "same": 0,
  "hostOnly": 0,
  "differences": [
+  {
+   "test": "ascii::tests::complete::character",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "ascii::tests::complete::character_s",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "ascii::tests::complete::check_unix_lineending",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "ascii::tests::complete::check_windows_lineending",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "ascii::tests::complete::complete_escape_transform",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "ascii::tests::complete::complete_escape_transform_str",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "ascii::tests::complete::complete_escaping",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "ascii::tests::complete::complete_escaping_str",
+   "native": "ok",
+   "js": "not run"
+  },
   {
    "test": "ascii::tests::complete::complete_take_escaped_hang_1",
    "native": "ok",
@@ -23,32 +63,7 @@
    "js": "not run"
   },
   {
-   "test": "ascii::tests::complete::check_unix_lineending",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "ascii::tests::complete::check_windows_lineending",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "ascii::tests::complete::float_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "ascii::tests::complete::dec_uint_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
    "test": "ascii::tests::complete::cr_lf",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "ascii::tests::complete::end_of_line",
    "native": "ok",
    "js": "not run"
   },
@@ -58,27 +73,27 @@
    "js": "not run"
   },
   {
-   "test": "ascii::tests::complete::complete_escaping_str",
+   "test": "ascii::tests::complete::dec_uint_tests",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "ascii::tests::complete::complete_escaping",
+   "test": "ascii::tests::complete::end_of_line",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "ascii::tests::complete::complete_escape_transform",
+   "test": "ascii::tests::complete::float_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "ascii::tests::complete::floats",
    "native": "ok",
    "js": "not run"
   },
   {
    "test": "ascii::tests::complete::full_line_unix",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "ascii::tests::complete::complete_escape_transform_str",
    "native": "ok",
    "js": "not run"
   },
@@ -93,7 +108,12 @@
    "js": "not run"
   },
   {
-   "test": "ascii::tests::complete::offset",
+   "test": "ascii::tests::complete::hex_uint_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "ascii::tests::complete::is_till_line_ending_bytes",
    "native": "ok",
    "js": "not run"
   },
@@ -108,6 +128,11 @@
    "js": "not run"
   },
   {
+   "test": "ascii::tests::complete::offset",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
    "test": "ascii::tests::complete::test_escaped_error",
    "native": "ok",
    "js": "not run"
@@ -118,22 +143,32 @@
    "js": "not run"
   },
   {
-   "test": "ascii::tests::complete::is_till_line_ending_bytes",
+   "test": "ascii::tests::partial::character",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "ascii::tests::complete::character_s",
+   "test": "ascii::tests::partial::character_s",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "ascii::tests::complete::hex_uint_tests",
+   "test": "ascii::tests::partial::check_unix_lineending",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "ascii::tests::complete::character",
+   "test": "ascii::tests::partial::check_windows_lineending",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "ascii::tests::partial::cr_lf",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "ascii::tests::partial::end_of_line",
    "native": "ok",
    "js": "not run"
   },
@@ -148,12 +183,17 @@
    "js": "not run"
   },
   {
-   "test": "ascii::tests::partial::check_unix_lineending",
+   "test": "ascii::tests::partial::hex_digit_test",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "ascii::tests::partial::check_windows_lineending",
+   "test": "ascii::tests::partial::hex_uint_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "ascii::tests::partial::is_till_line_ending_bytes",
    "native": "ok",
    "js": "not run"
   },
@@ -173,7 +213,12 @@
    "js": "not run"
   },
   {
-   "test": "ascii::tests::partial::hex_digit_test",
+   "test": "binary::bits::tests::test_bool_0_complete",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::bits::tests::test_bool_0_partial",
    "native": "ok",
    "js": "not run"
   },
@@ -183,27 +228,32 @@
    "js": "not run"
   },
   {
-   "test": "ascii::tests::partial::character",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
    "test": "binary::bits::tests::test_bool_eof_partial",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "ascii::tests::partial::cr_lf",
+   "test": "binary::bits::tests::test_complete_byte_consumption_bits",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "ascii::tests::partial::is_till_line_ending_bytes",
+   "test": "binary::bits::tests::test_incomplete_bits",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "ascii::tests::partial::end_of_line",
+   "test": "binary::bits::tests::test_partial_byte_consumption_bits",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::bits::tests::test_pattern_partial_err",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::bits::tests::test_pattern_partial_ok",
    "native": "ok",
    "js": "not run"
   },
@@ -218,57 +268,12 @@
    "js": "not run"
   },
   {
-   "test": "binary::bits::tests::test_take_partial_0",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "ascii::tests::partial::character_s",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "ascii::tests::partial::hex_uint_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::bits::tests::test_bool_0_complete",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::bits::tests::test_bool_0_partial",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::bits::tests::test_pattern_partial_ok",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
    "test": "binary::bits::tests::test_take_complete_span_over_multiple_bytes",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "binary::bits::tests::test_complete_byte_consumption_bits",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::bits::tests::test_pattern_partial_err",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::bits::tests::test_partial_byte_consumption_bits",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::bits::tests::test_incomplete_bits",
+   "test": "binary::bits::tests::test_take_partial_0",
    "native": "ok",
    "js": "not run"
   },
@@ -283,7 +288,27 @@
    "js": "not run"
   },
   {
+   "test": "binary::tests::complete::be_i128_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
    "test": "binary::tests::complete::be_i16_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::complete::be_i24_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::complete::be_i32_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::complete::be_i64_tests",
    "native": "ok",
    "js": "not run"
   },
@@ -293,7 +318,12 @@
    "js": "not run"
   },
   {
-   "test": "binary::tests::complete::be_i24_tests",
+   "test": "binary::tests::complete::be_u24_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::complete::configurable_endianness",
    "native": "ok",
    "js": "not run"
   },
@@ -313,42 +343,12 @@
    "js": "not run"
   },
   {
-   "test": "binary::tests::complete::be_u24_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::complete::be_i128_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
    "test": "binary::tests::complete::le_i128_tests",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "binary::tests::complete::be_i64_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::complete::be_i32_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
    "test": "binary::tests::complete::le_i16_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::complete::le_u24_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::complete::le_i64_tests",
    "native": "ok",
    "js": "not run"
   },
@@ -363,7 +363,17 @@
    "js": "not run"
   },
   {
+   "test": "binary::tests::complete::le_i64_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
    "test": "binary::tests::complete::le_i8_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::complete::le_u24_tests",
    "native": "ok",
    "js": "not run"
   },
@@ -378,97 +388,7 @@
    "js": "not run"
   },
   {
-   "test": "binary::tests::complete::configurable_endianness",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::partial::i16_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::partial::le_f32_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::partial::i24_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::partial::le_f64_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::partial::i8_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::partial::i32_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::partial::le_i24_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::partial::le_i16_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::partial::le_i128_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::partial::le_i64_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::partial::le_i32_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::partial::i64_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::partial::le_i8_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
    "test": "binary::tests::partial::configurable_endianness",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::partial::le_u24_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::partial::le_u16_tests",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "binary::tests::partial::le_u32_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "combinator::expression::tests::test_expression",
    "native": "ok",
    "js": "not run"
   },
@@ -478,17 +398,82 @@
    "js": "not run"
   },
   {
-   "test": "binary::tests::partial::length_take_test",
+   "test": "binary::tests::partial::i16_tests",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "binary::tests::partial::length_repeat_test",
+   "test": "binary::tests::partial::i24_tests",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "binary::tests::partial::u24_tests",
+   "test": "binary::tests::partial::i32_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::partial::i64_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::partial::i8_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::partial::le_f32_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::partial::le_f64_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::partial::le_i128_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::partial::le_i16_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::partial::le_i24_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::partial::le_i32_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::partial::le_i64_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::partial::le_i8_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::partial::le_u16_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::partial::le_u24_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::partial::le_u32_test",
    "native": "ok",
    "js": "not run"
   },
@@ -498,7 +483,42 @@
    "js": "not run"
   },
   {
+   "test": "binary::tests::partial::length_repeat_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::partial::length_take_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
    "test": "binary::tests::partial::partial_length_bytes",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "binary::tests::partial::u24_tests",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "combinator::expression::tests::test_expression",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "combinator::tests::alt_array",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "combinator::tests::alt_dynamic_array",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "combinator::tests::alt_incomplete",
    "native": "ok",
    "js": "not run"
   },
@@ -513,57 +533,7 @@
    "js": "not run"
   },
   {
-   "test": "combinator::tests::alt_array",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "combinator::tests::fail_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
    "test": "combinator::tests::count_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "combinator::tests::infinite_many",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "combinator::tests::eof_on_strs",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "combinator::tests::fold_repeat0_empty_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "combinator::tests::eof_on_slices",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "combinator::tests::not_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "combinator::tests::alt_incomplete",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "combinator::tests::opt_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "combinator::tests::alt_dynamic_array",
    "native": "ok",
    "js": "not run"
   },
@@ -578,12 +548,27 @@
    "js": "not run"
   },
   {
-   "test": "combinator::tests::fold_repeat0_test",
+   "test": "combinator::tests::eof_on_slices",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "combinator::tests::peek_test",
+   "test": "combinator::tests::eof_on_strs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "combinator::tests::fail_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "combinator::tests::fold_repeat0_empty_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "combinator::tests::fold_repeat0_test",
    "native": "ok",
    "js": "not run"
   },
@@ -593,27 +578,27 @@
    "js": "not run"
   },
   {
-   "test": "combinator::tests::repeat0_empty_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
    "test": "combinator::tests::fold_repeat_test",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "combinator::tests::repeat0_count_test",
+   "test": "combinator::tests::infinite_many",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "combinator::tests::preceded_test",
+   "test": "combinator::tests::not_test",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "combinator::tests::repeat1_count_test",
+   "test": "combinator::tests::opt_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "combinator::tests::peek_test",
    "native": "ok",
    "js": "not run"
   },
@@ -623,12 +608,17 @@
    "js": "not run"
   },
   {
-   "test": "combinator::tests::separated0_empty_sep_test",
+   "test": "combinator::tests::preceded_test",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "combinator::tests::repeat1_test",
+   "test": "combinator::tests::repeat0_count_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "combinator::tests::repeat0_empty_test",
    "native": "ok",
    "js": "not run"
   },
@@ -638,7 +628,12 @@
    "js": "not run"
   },
   {
-   "test": "combinator::tests::repeat_till_test",
+   "test": "combinator::tests::repeat1_count_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "combinator::tests::repeat1_test",
    "native": "ok",
    "js": "not run"
   },
@@ -649,6 +644,41 @@
   },
   {
    "test": "combinator::tests::repeat_till_range_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "combinator::tests::repeat_till_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "combinator::tests::separated0_empty_sep_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "combinator::tests::separated0_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "combinator::tests::separated1_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "combinator::tests::separated_pair_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "combinator::tests::separated_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "combinator::tests::terminated_test",
    "native": "ok",
    "js": "not run"
   },
@@ -668,7 +698,7 @@
    "js": "not run"
   },
   {
-   "test": "error::test_char_boundary::ascii",
+   "test": "combinator::tests::test_parser_verify",
    "native": "ok",
    "js": "not run"
   },
@@ -678,22 +708,7 @@
    "js": "not run"
   },
   {
-   "test": "error::test_char_boundary::utf8",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "combinator::tests::separated_pair_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "combinator::tests::separated0_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "error::test_parse_error::single_line",
+   "test": "combinator::tests::test_parser_verify_map",
    "native": "ok",
    "js": "not run"
   },
@@ -703,32 +718,22 @@
    "js": "not run"
   },
   {
+   "test": "error::test_char_boundary::ascii",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "error::test_char_boundary::utf8",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "error::test_parse_error::single_line",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
    "test": "error::test_translate_position::after",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "combinator::tests::test_parser_verify",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "combinator::tests::terminated_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "combinator::tests::separated_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "combinator::tests::separated1_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "combinator::tests::test_parser_verify_map",
    "native": "ok",
    "js": "not run"
   },
@@ -768,11 +773,6 @@
    "js": "not run"
   },
   {
-   "test": "macros::tests::seq_struct_borrow",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
    "test": "macros::tests::dispatch_basics",
    "native": "ok",
    "js": "not run"
@@ -783,12 +783,22 @@
    "js": "not run"
   },
   {
-   "test": "macros::tests::seq_struct_no_trailing_comma",
+   "test": "macros::tests::seq_struct_basics",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "macros::tests::seq_struct_basics",
+   "test": "macros::tests::seq_struct_borrow",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "macros::tests::seq_struct_default_init",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "macros::tests::seq_struct_no_trailing_comma",
    "native": "ok",
    "js": "not run"
   },
@@ -803,7 +813,7 @@
    "js": "not run"
   },
   {
-   "test": "macros::tests::seq_struct_default_init",
+   "test": "macros::tests::seq_tuple_basics",
    "native": "ok",
    "js": "not run"
   },
@@ -823,12 +833,12 @@
    "js": "not run"
   },
   {
-   "test": "macros::tests::seq_tuple_basics",
+   "test": "macros::tests::seq_tuple_no_trailing_comma_elided",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "macros::tests::seq_tuple_no_trailing_comma_elided",
+   "test": "macros::tests::seq_tuple_struct_basics",
    "native": "ok",
    "js": "not run"
   },
@@ -848,11 +858,6 @@
    "js": "not run"
   },
   {
-   "test": "macros::tests::seq_tuple_struct_basics",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
    "test": "macros::tests::seq_tuple_trailing_comma_elided",
    "native": "ok",
    "js": "not run"
@@ -863,17 +868,27 @@
    "js": "not run"
   },
   {
-   "test": "macros::tests::unordered_seq_struct_borrow",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "macros::tests::unordered_seq_struct_no_trailing_comma",
+   "test": "macros::tests::unordered_seq_permutation_test",
    "native": "ok",
    "js": "not run"
   },
   {
    "test": "macros::tests::unordered_seq_struct_basics",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "macros::tests::unordered_seq_struct_borrow",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "macros::tests::unordered_seq_struct_default_init",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "macros::tests::unordered_seq_struct_no_trailing_comma",
    "native": "ok",
    "js": "not run"
   },
@@ -888,7 +903,7 @@
    "js": "not run"
   },
   {
-   "test": "macros::tests::unordered_seq_struct_default_init",
+   "test": "macros::tests::unordered_seq_tuple_basics",
    "native": "ok",
    "js": "not run"
   },
@@ -898,17 +913,7 @@
    "js": "not run"
   },
   {
-   "test": "macros::tests::unordered_seq_permutation_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
    "test": "macros::tests::unordered_seq_tuple_no_parens",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "macros::tests::unordered_seq_tuple_basics",
    "native": "ok",
    "js": "not run"
   },
@@ -919,6 +924,11 @@
   },
   {
    "test": "macros::tests::unordered_seq_tuple_no_trailing_comma_elided",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "macros::tests::unordered_seq_tuple_struct_basics",
    "native": "ok",
    "js": "not run"
   },
@@ -938,12 +948,57 @@
    "js": "not run"
   },
   {
-   "test": "macros::tests::unordered_seq_tuple_struct_basics",
+   "test": "macros::tests::unordered_seq_tuple_trailing_comma_elided",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "macros::tests::unordered_seq_tuple_trailing_comma_elided",
+   "test": "parse_color",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser::parse_category_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser::parse_key_value_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser::parse_key_value_with_comment_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser::parse_key_value_with_space_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser::parse_multiple_categories_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser::test::json_array",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser::test::json_object",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser::test::json_string",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser::test::json_whitespace",
    "native": "ok",
    "js": "not run"
   },
@@ -953,32 +1008,12 @@
    "js": "not run"
   },
   {
-   "test": "parser::tests::size_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
    "test": "parser::tests::single_element_tuples",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "stream::bstr::debug::test_pretty_debug",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser::tests::unit_type",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "stream::bstr::debug::test_debug",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "stream::bstr::display::clean",
+   "test": "parser::tests::size_test",
    "native": "ok",
    "js": "not run"
   },
@@ -988,7 +1023,122 @@
    "js": "not run"
   },
   {
+   "test": "parser::tests::unit_type",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_alt::test::json_array",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_alt::test::json_object",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_alt::test::json_string",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_alt::test::json_whitespace",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_dispatch::test::json_array",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_dispatch::test::json_object",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_dispatch::test::json_string",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_dispatch::test::json_whitespace",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_partial::test::json_array",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_partial::test::json_object",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_partial::test::json_string",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_partial::test::json_whitespace",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_str::parse_category_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_str::parse_category_then_multiple_keys_and_values_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_str::parse_key_value_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_str::parse_key_value_with_comment_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_str::parse_key_value_with_space_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_str::parse_multiple_categories_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parser_str::parse_multiple_keys_and_values_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "stream::bstr::debug::test_debug",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "stream::bstr::debug::test_pretty_debug",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
    "test": "stream::bstr::debug::test_trace",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "stream::bstr::display::clean",
    "native": "ok",
    "js": "not run"
   },
@@ -1038,22 +1188,22 @@
    "js": "not run"
   },
   {
-   "test": "stream::bytes::debug::test_sliced",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
    "test": "stream::bytes::debug::test_pretty_debug",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "stream::bytes::display::clean",
+   "test": "stream::bytes::debug::test_sliced",
    "native": "ok",
    "js": "not run"
   },
   {
    "test": "stream::bytes::debug::test_trace",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "stream::bytes::display::clean",
    "native": "ok",
    "js": "not run"
   },
@@ -1094,6 +1244,11 @@
   },
   {
    "test": "stream::bytes::test::partial_ord_str_bytes",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "stream::tests::bit_stream",
    "native": "ok",
    "js": "not run"
   },
@@ -1143,6 +1298,76 @@
    "js": "not run"
   },
   {
+   "test": "test_parser::expr_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "test_parser::factor_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "test_parser::parens_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "test_parser::term_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "test_parser_ast::expr_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "test_parser_ast::factor_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "test_parser_ast::parens_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "test_parser_ast::term_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "test_parser_lexer::expr_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "test_parser_lexer::factor_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "test_parser_lexer::lex_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "test_parser_lexer::parens_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "test_parser_lexer::term_test",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests::it_works",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
    "test": "token::tests::char_byteslice",
    "native": "ok",
    "js": "not run"
@@ -1153,12 +1378,12 @@
    "js": "not run"
   },
   {
-   "test": "token::tests::complete_literal_fixed_size_array",
+   "test": "token::tests::complete_literal_byte",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "token::tests::complete_literal_byte",
+   "test": "token::tests::complete_literal_case_insensitive",
    "native": "ok",
    "js": "not run"
   },
@@ -1168,7 +1393,27 @@
    "js": "not run"
   },
   {
-   "test": "token::tests::partial_any_str",
+   "test": "token::tests::complete_literal_fixed_size_array",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "token::tests::complete_take_until",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "token::tests::complete_take_until_empty",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "token::tests::complete_take_while_m_n_bounds",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "token::tests::complete_take_while_m_n_utf8_all_matching",
    "native": "ok",
    "js": "not run"
   },
@@ -1178,7 +1423,7 @@
    "js": "not run"
   },
   {
-   "test": "token::tests::complete_take_while_m_n_utf8_all_matching",
+   "test": "token::tests::partial_any_str",
    "native": "ok",
    "js": "not run"
   },
@@ -1193,12 +1438,7 @@
    "js": "not run"
   },
   {
-   "test": "token::tests::complete_take_until_empty",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "token::tests::complete_literal_case_insensitive",
+   "test": "token::tests::partial_literal_case_insensitive",
    "native": "ok",
    "js": "not run"
   },
@@ -1218,7 +1458,7 @@
    "js": "not run"
   },
   {
-   "test": "token::tests::complete_take_until",
+   "test": "token::tests::partial_take",
    "native": "ok",
    "js": "not run"
   },
@@ -1233,12 +1473,12 @@
    "js": "not run"
   },
   {
-   "test": "token::tests::partial_take_till1",
+   "test": "token::tests::partial_take_till0_utf8",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "token::tests::partial_take",
+   "test": "token::tests::partial_take_till1",
    "native": "ok",
    "js": "not run"
   },
@@ -1248,17 +1488,17 @@
    "js": "not run"
   },
   {
-   "test": "token::tests::partial_literal_case_insensitive",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
    "test": "token::tests::partial_take_until_incomplete_s",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "token::tests::partial_take_till0_utf8",
+   "test": "token::tests::partial_take_utf8",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "token::tests::partial_take_while0",
    "native": "ok",
    "js": "not run"
   },
@@ -1268,7 +1508,7 @@
    "js": "not run"
   },
   {
-   "test": "token::tests::partial_take_while0",
+   "test": "token::tests::partial_take_while_m_n",
    "native": "ok",
    "js": "not run"
   },
@@ -1283,22 +1523,17 @@
    "js": "not run"
   },
   {
-   "test": "token::tests::partial_take_utf8",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
    "test": "token::tests::partial_take_while_m_n_utf8_full_match_range",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "token::tests::partial_take_while_m_n",
+   "test": "token::tests::partial_take_while_m_n_utf8_range",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "token::tests::partial_take_while_m_n_utf8_range",
+   "test": "token::tests::partial_take_while_utf8",
    "native": "ok",
    "js": "not run"
   },
@@ -1319,241 +1554,6 @@
   },
   {
    "test": "token::tests::tokenslice_literals",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "token::tests::partial_take_while_utf8",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "stream::tests::bit_stream",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "token::tests::complete_take_while_m_n_bounds",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "ascii::tests::complete::floats",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "test_parser::expr_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "test_parser_lexer::factor_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "test_parser_lexer::expr_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "test_parser_ast::parens_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "test_parser_ast::factor_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "test_parser_lexer::parens_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "test_parser::factor_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "test_parser_ast::term_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "test_parser_lexer::term_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "test_parser_lexer::lex_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "test_parser::parens_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "test_parser::term_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "test_parser_ast::expr_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parse_color",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "tests::it_works",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_str::parse_key_value_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser::parse_key_value_with_space_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser::parse_multiple_categories_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser::parse_key_value_with_comment_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_str::parse_category_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_str::parse_category_then_multiple_keys_and_values_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_str::parse_key_value_with_comment_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser::parse_category_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser::parse_key_value_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_str::parse_key_value_with_space_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_str::parse_multiple_categories_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_str::parse_multiple_keys_and_values_test",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_partial::test::json_string",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_alt::test::json_array",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_dispatch::test::json_string",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_partial::test::json_array",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_partial::test::json_object",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_dispatch::test::json_array",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_alt::test::json_object",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_alt::test::json_string",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_dispatch::test::json_object",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_dispatch::test::json_whitespace",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_alt::test::json_whitespace",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser_partial::test::json_whitespace",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser::test::json_array",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser::test::json_object",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser::test::json_string",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parser::test::json_whitespace",
    "native": "ok",
    "js": "not run"
   }

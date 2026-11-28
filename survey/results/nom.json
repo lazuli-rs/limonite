@@ -1,7 +1,7 @@
 {
  "crate": "nom",
  "version": "8.0.0",
- "limonite": "af475b9",
+ "limonite": "6849d47",
  "date": "2026-11-28",
  "native": 269,
  "same": 246,
@@ -63,21 +63,6 @@
    "js": "not run"
   },
   {
-   "test": "take_till_issue",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "usize_length_bytes_issue",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "parse_int::issue_142",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
    "test": "overflow_incomplete_count",
    "native": "ok",
    "js": "not run"
@@ -88,12 +73,12 @@
    "js": "not run"
   },
   {
-   "test": "overflow_incomplete_length_data",
+   "test": "overflow_incomplete_length_count",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "overflow_incomplete_length_count",
+   "test": "overflow_incomplete_length_data",
    "native": "ok",
    "js": "not run"
   },
@@ -119,6 +104,21 @@
   },
   {
    "test": "overflow_incomplete_tuple",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "parse_int::issue_142",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "take_till_issue",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "usize_length_bytes_issue",
    "native": "ok",
    "js": "not run"
   }

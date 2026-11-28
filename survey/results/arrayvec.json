@@ -1,19 +1,19 @@
 {
  "crate": "arrayvec",
  "version": "0.7.8",
- "limonite": "af475b9",
+ "limonite": "6849d47",
  "date": "2026-11-28",
  "native": 52,
  "same": 49,
  "hostOnly": 0,
  "differences": [
   {
-   "test": "deny_max_capacity_arrayvec_value_const",
+   "test": "deny_max_capacity_arrayvec_value",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "deny_max_capacity_arrayvec_value",
+   "test": "deny_max_capacity_arrayvec_value_const",
    "native": "ok",
    "js": "not run"
   },

@@ -14,6 +14,8 @@
 //   difference is unexplained or an entry is stale (CI).
 // * The native run is on the host (64-bit): a test that depends on the pointer width can differ for that reason
 //   alone; expected.toml says so of each (category "pointer-width").
+// * Both runs are release builds (no debug assertions, no overflow checks), as limonite builds the JS: a test that
+//   exists only with debug assertions, or checks an overflow panic, is absent or the same on both sides.
 // * LIMONITE_SURVEY_WORK: the work folder (default survey/target/suites), several gigabytes of builds.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -146,7 +148,7 @@ if (fromLogs) {
     // (natively through cargo's own variable; for JS through limonite's, which adds to the backend's flags)
     const capped = capLints.includes(name);
     const lints = capped ? { CARGO_ENCODED_RUSTFLAGS: "--cap-lints=warn" } : {}, jsLints = capped ? { LIMONITE_RUSTFLAGS: "--cap-lints=warn" } : {};
-    const native = run("cargo", ["+nightly-2026-11-24", "test", "--tests", "--no-fail-fast", ...feats], { CARGO_TARGET_DIR: path.join(dir, "target/native"), ...lints });
+    const native = run("cargo", ["+nightly-2026-11-24", "test", "--release", "--tests", "--no-fail-fast", ...feats], { CARGO_TARGET_DIR: path.join(dir, "target/native"), ...lints });
     const nativeText = native.stdout + native.stderr;
     fs.writeFileSync(path.join(dir, "native.log"), nativeText);
     const js = want_js(nativeText) ? run("node", [path.join(root, "bin/limonite.mjs"), "test", "--no-fail-fast", ...feats], jsLints) : null;

@@ -1,7 +1,7 @@
 {
  "crate": "url",
  "version": "2.5.9",
- "limonite": "af475b9",
+ "limonite": "6849d47",
  "date": "2026-11-28",
  "native": 71,
  "same": 65,
@@ -28,12 +28,12 @@
    "js": "not run"
   },
   {
-   "test": "test_url_from_file_path",
+   "test": "test_socket_addrs",
    "native": "ok",
    "js": "not run"
   },
   {
-   "test": "test_socket_addrs",
+   "test": "test_url_from_file_path",
    "native": "ok",
    "js": "not run"
   }

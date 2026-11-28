@@ -30,8 +30,6 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
 
 ## The crate survey
 
-* **Compare like with like:** run the native side as a release build too, so the "debug-assertions" category (tests
-  that exist only with debug assertions) goes away.
 * Crates that can't be surveyed yet: base64 (a test dependency no longer compiles on the pinned nightly), winnow (its
   tests need snapbox, which doesn't build for wasm). Watch for newer versions.
 * More crates: the survey has 53; popular crates with real test suites are welcome.

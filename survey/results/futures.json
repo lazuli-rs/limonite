@@ -1,31 +1,41 @@
 {
  "crate": "futures",
  "version": "0.3.34",
- "limonite": "af475b9",
+ "limonite": "6849d47",
  "date": "2026-11-28",
  "native": 237,
  "same": 197,
  "hostOnly": 0,
  "differences": [
   {
-   "test": "join_size",
+   "test": "and_then_drops_eagerly",
    "native": "ok",
-   "js": "ignored"
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
   },
   {
-   "test": "select_on_non_unpin_size",
+   "test": "basic",
    "native": "ok",
-   "js": "ignored"
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
   },
   {
-   "test": "select_size",
+   "test": "basic_future_combinators",
    "native": "ok",
-   "js": "ignored"
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
   },
   {
-   "test": "try_join_size",
+   "test": "basic_try_future_combinators",
    "native": "ok",
-   "js": "ignored"
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "clear_in_loop",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
   },
   {
    "test": "concurrent",
@@ -34,31 +44,13 @@
    "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
   },
   {
-   "test": "or_else_drops_eagerly",
+   "test": "drop_on_one_task_ok",
    "native": "ok",
    "js": "FAILED",
    "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
   },
   {
-   "test": "map_err",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
-  },
-  {
-   "test": "then_drops_eagerly",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
-  },
-  {
-   "test": "map_ok",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
-  },
-  {
-   "test": "and_then_drops_eagerly",
+   "test": "flatten_unordered",
    "native": "ok",
    "js": "FAILED",
    "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
@@ -70,7 +62,19 @@
    "why": "called `Result::unwrap()` on an `Err` value: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
   },
   {
+   "test": "join2",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "called `Result::unwrap()` on an `Err` value: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
    "test": "join3",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "called `Result::unwrap()` on an `Err` value: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "join4",
    "native": "ok",
    "js": "FAILED",
    "why": "called `Result::unwrap()` on an `Err` value: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
@@ -82,19 +86,108 @@
    "why": "called `Result::unwrap()` on an `Err` value: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
   },
   {
+   "test": "join_size",
+   "native": "ok",
+   "js": "ignored"
+  },
+  {
+   "test": "lots",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "many_threads",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "map_err",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "map_ok",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "mutex_contested",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "called `Result::unwrap()` on an `Err` value: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "one_thread",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "oneshot_drop_tx1",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "oneshot_drop_tx2",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "oneshot_send1",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "oneshot_send2",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "oneshot_send3",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "or_else_drops_eagerly",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "panic_in_the_middle_of_the_stream",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "panic_while_poll",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "panicking_future_dropped",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "proper_refcount_on_wake_panic",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
    "test": "select1",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "called `Result::unwrap()` on an `Err` value: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
-  },
-  {
-   "test": "join2",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "called `Result::unwrap()` on an `Err` value: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
-  },
-  {
-   "test": "join4",
    "native": "ok",
    "js": "FAILED",
    "why": "called `Result::unwrap()` on an `Err` value: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
@@ -118,88 +211,14 @@
    "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
   },
   {
-   "test": "basic_try_future_combinators",
+   "test": "select_on_non_unpin_size",
    "native": "ok",
-   "js": "FAILED",
-   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+   "js": "ignored"
   },
   {
-   "test": "basic_future_combinators",
+   "test": "select_size",
    "native": "ok",
-   "js": "FAILED",
-   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
-  },
-  {
-   "test": "one_thread",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
-  },
-  {
-   "test": "drop_on_one_task_ok",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
-  },
-  {
-   "test": "two_threads",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
-  },
-  {
-   "test": "panic_while_poll",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
-  },
-  {
-   "test": "many_threads",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
-  },
-  {
-   "test": "mutex_contested",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "called `Result::unwrap()` on an `Err` value: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
-  },
-  {
-   "test": "oneshot_send1",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
-  },
-  {
-   "test": "oneshot_drop_tx2",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
-  },
-  {
-   "test": "oneshot_send3",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
-  },
-  {
-   "test": "oneshot_drop_tx1",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
-  },
-  {
-   "test": "oneshot_send2",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
-  },
-  {
-   "test": "panicking_future_dropped",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+   "js": "ignored"
   },
   {
    "test": "stress",
@@ -208,37 +227,18 @@
    "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
   },
   {
-   "test": "lots",
+   "test": "then_drops_eagerly",
    "native": "ok",
    "js": "FAILED",
    "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
   },
   {
-   "test": "flatten_unordered",
+   "test": "try_join_size",
    "native": "ok",
-   "js": "FAILED",
-   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+   "js": "ignored"
   },
   {
-   "test": "panic_in_the_middle_of_the_stream",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
-  },
-  {
-   "test": "clear_in_loop",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
-  },
-  {
-   "test": "proper_refcount_on_wake_panic",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
-  },
-  {
-   "test": "basic",
+   "test": "two_threads",
    "native": "ok",
    "js": "FAILED",
    "why": "failed to spawn thread: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"

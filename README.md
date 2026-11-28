@@ -22,8 +22,8 @@ Compiling Rust to JS means choosing what to do where Rust and JS disagree: hash-
 
 ## Where it stands
 
-* 109 test programs print exactly what their native builds print (`harness/run.mjs`).
-* Popular crates' own test suites, compiled to JS: 13,745 of 14,239 tests (96.5%) over 53 crates have the same
+* 111 test programs print exactly what their native builds print (`harness/run.mjs`).
+* Popular crates' own test suites, compiled to JS: 13,745 of 14,236 tests (96.6%) over 53 crates have the same
   outcome as native (November 28, 2026). Every difference is explained in
   [survey/expected.toml](survey/expected.toml): threads and unwinding aren't emulated, some tests exist only on 64-bit
   or Unix, and one crate's test dependency doesn't build for the web. [survey/REPORT.md](survey/REPORT.md) has every

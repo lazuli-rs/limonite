@@ -1,23 +1,23 @@
 {
  "crate": "serde_json",
  "version": "1.0.154",
- "limonite": "af475b9",
+ "limonite": "6849d47",
  "date": "2026-11-28",
  "native": 144,
  "same": 142,
  "hostOnly": 0,
  "differences": [
   {
-   "test": "ui",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "ERROR: failed to execute cargo: operation not supported on this platform"
-  },
-  {
    "test": "test_deserialize_from_stream",
    "native": "ok",
    "js": "FAILED",
    "why": "called `Result::unwrap()` on an `Err` value: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "ui",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "ERROR: failed to execute cargo: operation not supported on this platform"
   }
  ]
 }

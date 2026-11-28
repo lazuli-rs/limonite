@@ -1,7 +1,7 @@
 {
  "crate": "petgraph",
  "version": "0.8.3",
- "limonite": "af475b9",
+ "limonite": "6849d47",
  "date": "2026-11-28",
  "native": 346,
  "same": 342,
@@ -20,13 +20,13 @@
    "why": "could not initialize thread_rng: No entropy sources available (permanently unavailable)"
   },
   {
-   "test": "uf_u8_checked",
+   "test": "uf_u8",
    "native": "ok",
    "js": "FAILED",
    "why": "could not initialize thread_rng: No entropy sources available (permanently unavailable)"
   },
   {
-   "test": "uf_u8",
+   "test": "uf_u8_checked",
    "native": "ok",
    "js": "FAILED",
    "why": "could not initialize thread_rng: No entropy sources available (permanently unavailable)"

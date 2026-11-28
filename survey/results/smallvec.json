@@ -1,14 +1,14 @@
 {
  "crate": "smallvec",
  "version": "1.16.6",
- "limonite": "af475b9",
+ "limonite": "6849d47",
  "date": "2026-11-28",
  "native": 63,
  "same": 57,
  "hostOnly": 0,
  "differences": [
   {
-   "test": "tests::insert_many_panic::panic_late_at_start",
+   "test": "tests::insert_many_panic::panic_early_at_end",
    "native": "ok",
    "js": "FAILED",
    "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
@@ -20,19 +20,19 @@
    "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
   },
   {
-   "test": "tests::insert_many_panic::panic_late_at_end",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
-  },
-  {
    "test": "tests::insert_many_panic::panic_early_in_middle",
    "native": "ok",
    "js": "FAILED",
    "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
   },
   {
-   "test": "tests::insert_many_panic::panic_early_at_end",
+   "test": "tests::insert_many_panic::panic_late_at_end",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
+  },
+  {
+   "test": "tests::insert_many_panic::panic_late_at_start",
    "native": "ok",
    "js": "FAILED",
    "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"

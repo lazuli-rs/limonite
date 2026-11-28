@@ -1,7 +1,7 @@
 {
  "crate": "chrono",
  "version": "0.4.45",
- "limonite": "af475b9",
+ "limonite": "6849d47",
  "date": "2026-11-28",
  "native": 290,
  "same": 269,
@@ -88,6 +88,11 @@
    "js": "not run"
   },
   {
+   "test": "offset::local::tz_info::timezone::tests::test_time_zone_from_posix_tz",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
    "test": "offset::local::tz_info::timezone::tests::test_tz_ascii_str",
    "native": "ok",
    "js": "not run"
@@ -99,11 +104,6 @@
   },
   {
    "test": "offset::local::tz_info::timezone::tests::test_v2_file",
-   "native": "ok",
-   "js": "not run"
-  },
-  {
-   "test": "offset::local::tz_info::timezone::tests::test_time_zone_from_posix_tz",
    "native": "ok",
    "js": "not run"
   },
