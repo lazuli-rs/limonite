@@ -7,8 +7,8 @@
 //! means the same on both targets. Every `cfg` stays inside this crate.
 //!
 //! What is here so far: JS objects ([`Obj`], [`Slot`], [`Value`]), [`Array`], [`Set`], [`queue_microtask`], timers,
-//! [`Promise`], [`Thrown`] (what JS code may throw), and Rust `async` on top of promises ([`spawn_local`],
-//! [`test_async`]). See PORT.md for the plan.
+//! [`Promise`], [`Thrown`] (what JS code may throw), Rust `async` on top of promises ([`spawn_local`],
+//! [`test_async`]), [`URL`] and [`URLSearchParams`], and [`RegExp`]. See PORT.md for the plan.
 #![allow(clippy::new_without_default)]
 
 pub mod console;
@@ -40,4 +40,10 @@ pub use num::{number_to_string, sort_by_key, string_to_number};
 pub use event_loop::{clear_timeout, queue_microtask, run, run_ready, set_timeout, set_waker, Timeout};
 pub use promise::{Next, Out, Promise, Resolvers};
 pub use task::{spawn_local, test_async, PromiseFuture};
-pub use thrown::{RangeError, Thrown, TypeError};
+pub use thrown::{RangeError, SyntaxError, Thrown, TypeError, URIError};
+/// `URL`, `URLSearchParams`, `encodeURIComponent` and its kin: JS's on the web, the WHATWG URL Standard natively
+pub mod url;
+pub use url::{decode_uri, decode_uri_component, encode_uri, encode_uri_component, URLSearchParams, URL};
+/// `RegExp`: JS's on the web, an ECMAScript regex engine natively
+pub mod regexp;
+pub use regexp::{RegExp, RegExpMatch};

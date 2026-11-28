@@ -40,6 +40,24 @@ impl Thrown {
         }
         None
     }
+    /// The name of the JS error class it is (`"TypeError"`, `"SyntaxError"`, `"URIError"`, ...) on both sides: a
+    /// built-in's error natively, a JS `Error` (its `name`) on the web; `None` for anything else
+    pub fn error_name(&self) -> Option<String> {
+        if self.is::<TypeError>() { return Some("TypeError".into()) }
+        if self.is::<RangeError>() { return Some("RangeError".into()) }
+        if self.is::<SyntaxError>() { return Some("SyntaxError".into()) }
+        if self.is::<URIError>() { return Some("URIError".into()) }
+        #[cfg(limonite)]
+        if let Some(j) = self.downcast_ref::<crate::js::JsThrown>() {
+            #[allow(improper_ctypes)]
+            unsafe extern "C" {
+                #[link_name = "js:= $0 instanceof Error"] fn is_error(v: crate::js::Js) -> bool;
+                #[link_name = "js:= (() => { try { return String($0.name); } catch { return \"Error\"; } })()"] fn name(v: crate::js::Js) -> String;
+            }
+            if unsafe { is_error(j.0) } { return Some(unsafe { name(j.0) }) }
+        }
+        None
+    }
     /// identity as a number, for keys
     pub fn addr(&self) -> usize { imp::addr(&self.0) }
 }
@@ -88,10 +106,18 @@ pub struct TypeError(pub String);
 /// JS's `RangeError` (natively: an invalid array length)
 #[derive(Clone, PartialEq, Eq)]
 pub struct RangeError(pub String);
+/// JS's `SyntaxError` (natively: an invalid regular expression)
+#[derive(Clone, PartialEq, Eq)]
+pub struct SyntaxError(pub String);
+/// JS's `URIError` (natively: `decodeURIComponent` of a malformed escape)
+#[derive(Clone, PartialEq, Eq)]
+pub struct URIError(pub String);
 // As JS shows an error (`TypeError: message`), written plainly: a derived `Debug` would escape the message as a Rust
 // string literal, which costs the web build Rust's escaping tables (`limonite size --why`)
 impl fmt::Debug for TypeError { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("TypeError: ")?; f.write_str(&self.0) } }
 impl fmt::Debug for RangeError { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("RangeError: ")?; f.write_str(&self.0) } }
+impl fmt::Debug for SyntaxError { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("SyntaxError: ")?; f.write_str(&self.0) } }
+impl fmt::Debug for URIError { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("URIError: ")?; f.write_str(&self.0) } }
 #[cfg(not(limonite))]
 impl crate::obj::Trace for Thrown {
     fn trace(&self, t: &mut gcmodule::Tracer) { imp::trace(&self.0, t) }

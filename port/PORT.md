@@ -2,7 +2,9 @@
 
 Status: started 2026-11-27. Built: JS objects (`Obj`, `Slot`, `Value`, `Func`, `MaybeStr`), `Array`, `Set`, `Map`,
 `WeakMap`, `WeakSet`, JS's object model (`Object`, `PropertyKey`, `Symbol`, `Descriptor`, `Proxy`), microtasks,
-timers, `Promise`, `Thrown`, a console facade, Rust `async` over promises. Working name.
+timers, `Promise`, `Thrown`, a console facade, Rust `async` over promises, `URL`, `URLSearchParams`,
+`encodeURIComponent` and its kin (natively the `url` crate: the WHATWG URL Standard), `RegExp` (natively `regress`, an
+ECMAScript regex engine run on UTF-16, so positions are JS's). Working name.
 
 ## Why
 

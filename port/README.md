@@ -12,7 +12,8 @@ port = { package = "limonite-port", version = "0.1" }
 
 It has JS objects (`Obj`, `Value`, `Func`), `Array`, `Map`, `Set`, `WeakMap`, `WeakSet`, JS's object model (`Object`,
 `Symbol`, `Proxy`), `Promise` and `async` over promises, microtasks, timers, `fetch` (natively with the `fetch`
-feature), and `throw` as `Err(Thrown)`.
+feature), `URL`, `URLSearchParams` and `encodeURIComponent` (natively the WHATWG URL Standard, as browsers parse),
+`RegExp` (natively an ECMAScript regex engine, so JS's semantics), and `throw` as `Err(Thrown)`.
 
 Code that wants a browser feature chooses one of these types; Rust's `std` stays Rust's. The design, the rules each
 type follows and what's built are in [PORT.md](https://github.com/lazuli-rs/limonite/blob/main/port/PORT.md).
