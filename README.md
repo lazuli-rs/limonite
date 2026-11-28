@@ -23,9 +23,12 @@ Compiling Rust to JS means choosing what to do where Rust and JS disagree: hash-
 ## Where it stands
 
 * 109 test programs print exactly what their native builds print (`harness/run.mjs`).
-* Popular crates' own test suites, compiled to JS: 6,159 of 6,274 tests (98.2%) over 43 crates match native, as of
-  November 2026 (`survey/`). Threads are refused where they're started rather than emulated.
-* Size: the JS is a median 0.73× the size of the same crate as stripped WebAssembly, brotli-compressed, over 51 crates.
+* Popular crates' own test suites, compiled to JS: 13,671 of 13,854 tests (98.7%) over 47 crates have the same
+  outcome as native, from the run of November 27, 2026 (`survey/`; per crate on
+  [the Ecosystem page](https://lazuli-rs.github.io/ecosystem)). Threads are refused where they're started rather
+  than emulated.
+* Size: the JS is a median 0.76× the size of the same crate as stripped WebAssembly, brotli-compressed, over 51 crates
+  (`survey/sizes.txt`).
 * Debugging: source maps back to the Rust, and DevTools formatters that show Rust values as Rust.
 
 [Lazuli](https://github.com/lazuli-rs/lazuli), a UI framework, is built on it.
