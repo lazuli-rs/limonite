@@ -5,14 +5,9 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
 
 ## Using it
 
-* **Install without building: the first release.** Built: `release/bundle.sh` (the backend and std prebuilt for a
-  platform), `cli/` (`limonite-cli`: installs the nightly through rustup, downloads the bundle once and checks it
-  against the sha256 built into it) and the release workflow (a bundle per platform, checked by the harness, in a
-  draft release). Left: running it, publishing (release/README.md), and pointing lazuli-cli at the installed
-  Limonite (`limonite home`) instead of a checkout beside it.
+* **Releases after 0.1.0** (2026-11-28: the bundles on GitHub, limonite-cli, limonite-port, limonite-wasm and its
+  macro on crates.io; release/README.md has the steps). An Intel Mac bundle when GitHub has a runner for it.
 * **Windows.** macOS and Linux work; the backend's library name and the build scripts are the starting points.
-* **Releases on crates.io.** `limonite-port`, `limonite-wasm` and the CLI as 0.1.0 (the names are reserved with 0.0.0
-  placeholders).
 * **Tooling.** A Vite plugin, and a `limonite dev` command built on Vite as a library.
 * **From Rust.js's ideas** (github.com/rust-js-lang/rust-js, compared 2026-11-26): TypeScript declarations for
   exported modules, bindings generated from the browsers' WebIDL, mutation testing of the backend.
