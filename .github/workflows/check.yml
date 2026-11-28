@@ -11,14 +11,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - name: The pinned nightly
         run: |
           rustup toolchain install nightly-2026-11-24 --profile minimal \
             --component rust-src,rustc-dev,llvm-tools --target wasm32-unknown-unknown,wasm32-wasip1
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           # the backend and std built for it: they depend only on these
           path: |
