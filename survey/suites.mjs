@@ -40,7 +40,13 @@ const unusedDevDeps = { futures: ["tokio"] };
 // dev-dependencies a crate's tests use but its published manifest leaves out (workspace crates of its repository),
 // at the crate's own version: futures' tests use futures-test
 // (`name@version` when the crate is not released with the same version: nom's tests use nom-language)
-const missingDevDeps = { futures: ["futures-test"], nom: ["nom-language@0.1"] };
+const missingDevDeps = { futures: ["futures-test"], nom: ["nom-language@0.1"], fixedbitset: ["wasm-bindgen-test@0.3"] };
+// (fixedbitset's tests use wasm-bindgen-test on wasm targets, which its published manifest leaves out; Limonite's
+// drop-in stands in for it)
+// crates whose own `deny` lints reject this nightly (a deprecation, a new lint): both runs cap lints at warnings
+const capLints = ["lazy_static"];
+// crates whose published package has no tests: listed, not run
+const noTests = { serde: "its published package has no tests (they live in its repository's workspace)", toml: "its published package has no tests (they live in its repository's workspace)" };
 // files a published package leaves out though its tests name them: an empty one in their place (regex's
 // `tests/lib.rs` has `mod fuzz;`, whose files are not published)
 const stubFiles = { regex: ["tests/fuzz/mod.rs"] };
@@ -52,12 +58,17 @@ const testFeatures = { time: ["default", "alloc", "formatting", "large-dates", "
 // test files left out, with the dev-dependency only they use: futures' tests/compat.rs runs a tokio 0.1 runtime
 const removedTests = { futures: ["tests/compat.rs"] };
 
-// the first line that says why a test failed, from its section of libtest's output
-const reasons = (text) => new Map([...text.matchAll(/^---- (\S+) stdout ----\n([\s\S]*?)(?=^---- |^failures:$|^test result:)/gm)].map((m) => {
-  const lines = m[2].split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("note:") && !l.startsWith("stack backtrace"));
-  const msg = lines.find((l) => !/^thread '.*' panicked at /.test(l)) ?? lines[0] ?? "";
-  return [m[1], msg.slice(0, 240)];
-}));
+// the first line that says why a test failed, from its section of libtest's output: name -> one per failure in order
+// (the same name in two test files: `name`, then `name#2`, as `outcomes` keys them)
+const reasons = (text) => {
+  const m = new Map();
+  for (const [, name, body] of text.matchAll(/^---- (\S+) stdout ----\n([\s\S]*?)(?=^---- |^failures:$|^test result:)/gm)) {
+    const lines = body.replace(/\x1b\[[0-9;]*m/g, "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("note:") && !l.startsWith("stack backtrace"));
+    const msg = lines.find((l) => !/^thread '.*' panicked at /.test(l)) ?? lines[0] ?? "";
+    m.set(name, [...(m.get(name) ?? []), msg.slice(0, 240)]);
+  }
+  return { get: (k) => { const [, base, n] = k.match(/^(.*?)(?:#(\d+))?$/); return m.get(base)?.[n ? n - 1 : 0] } };
+};
 const hostOnlyTest = (k) => /(^|::)(aarch64|x86_64|x86|neon|sse2|avx2|specialized::aarch64)(::|$)/.test(k);
 /** A crate's result from its two runs' output (`jsText` null: not run, as when no test ran natively) */
 function compare(name, v, nativeText, jsText, timedOut) {
@@ -66,7 +77,7 @@ function compare(name, v, nativeText, jsText, timedOut) {
   const hostOnly = [...want.keys()].filter(hostOnlyTest);
   for (const k of hostOnly) want.delete(k);
   const result = { crate: name, version: v, limonite: commit, date: new Date().toISOString().slice(0, 10), native: want.size, same: 0, hostOnly: hostOnly.length, differences: [] };
-  if (want.size === 0) { result.problem = "no tests run natively: " + ((nativeText.match(/error[^\n]*/) ?? [""])[0].slice(0, 160)); return result }
+  if (want.size === 0) { result.problem = "no tests run natively: " + ((nativeText.match(/^error(\[\w+\])?: [^\n]*/m) ?? [""])[0].slice(0, 160)); return result }
   const got = outcomes(jsText ?? "");
   if (got.size === 0) result.problem = timedOut ? "JS build too slow: no result within 40 minutes, including building every dependency"
     : "JS build fails: " + (((jsText ?? "").match(/error(\[\w+\])?:[^\n]*\n[^\n]*\n[^\n]*/) ?? [(jsText ?? "").slice(-300)])[0]).replace(/\s+/g, " ").slice(0, 200);
@@ -109,7 +120,11 @@ if (fromLogs) {
       let u = t.replace(/^\[dev-dependencies\.criterion\]\n(?:[^\[\n][^\n]*\n)*/m, "").replace(/^criterion\s*=.*\n/m, "").replace(/"(?:dep:)?criterion(?:\/[^"]*)?",?\s*/g, "");
       // dev-dependencies only a removed test file uses (`removedTests`), and that cannot build for the web
       for (const d of unusedDevDeps[name] ?? []) u = u.replace(new RegExp(`^\\[dev-dependencies\\.${d}\\]\\n(?:[^\\[\\n][^\\n]*\\n)*`, "m"), "");
-      for (const e of missingDevDeps[name] ?? []) { const [d, dv] = e.split("@"); if (!u.includes(`[dev-dependencies.${d}]`)) u = u.replace(/^\[dev-dependencies\./m, `[dev-dependencies.${d}]\nversion = "${dv ?? "=" + v}"\n\n[dev-dependencies.`); }
+      for (const e of missingDevDeps[name] ?? []) {
+        const [d, dv] = e.split("@"), entry = `[dev-dependencies.${d}]\nversion = "${dv ?? "=" + v}"\n`;
+        if (u.includes(`[dev-dependencies.${d}]`)) continue;
+        u = /^\[dev-dependencies\./m.test(u) ? u.replace(/^\[dev-dependencies\./m, entry + "\n[dev-dependencies.") : u + "\n" + entry;
+      }
       if (selfPatch.includes(name) && !u.includes("[patch.crates-io]")) u += `\n[patch.crates-io]\n${name} = { path = "." }\n`;
       if (!/^\[workspace\]/m.test(u)) u += "\n[workspace]\n";
       if (u !== t) fs.writeFileSync(toml, u);
@@ -119,10 +134,18 @@ if (fromLogs) {
     // emptied rather than deleted: the published manifest may name the file as a test target
     for (const t of removedTests[name] ?? []) fs.writeFileSync(path.join(dir, t), "// left out of the survey: see removedTests in survey/suites.mjs\n");
     const feats = testFeatures[name] ? ["--features", testFeatures[name].join(",")] : [];
-    const native = run("cargo", ["+nightly-2026-11-24", "test", "--tests", "--no-fail-fast", ...feats], { CARGO_TARGET_DIR: path.join(dir, "target/native") });
+    if (noTests[name]) {
+      fs.writeFileSync(path.join(resultsDir, `${name}.json`), JSON.stringify({ crate: name, version: v, limonite: commit, date: new Date().toISOString().slice(0, 10), native: 0, same: 0, hostOnly: 0, differences: [], problem: "not run: " + noTests[name] }, null, 1) + "\n");
+      console.log(`${name}: not run (${noTests[name]})`);
+      continue;
+    }
+    // (natively through cargo's own variable; for JS through limonite's, which adds to the backend's flags)
+    const capped = capLints.includes(name);
+    const lints = capped ? { CARGO_ENCODED_RUSTFLAGS: "--cap-lints=warn" } : {}, jsLints = capped ? { LIMONITE_RUSTFLAGS: "--cap-lints=warn" } : {};
+    const native = run("cargo", ["+nightly-2026-11-24", "test", "--tests", "--no-fail-fast", ...feats], { CARGO_TARGET_DIR: path.join(dir, "target/native"), ...lints });
     const nativeText = native.stdout + native.stderr;
     fs.writeFileSync(path.join(dir, "native.log"), nativeText);
-    const js = want_js(nativeText) ? run("node", [path.join(root, "bin/limonite.mjs"), "test", "--no-fail-fast", ...feats]) : null;
+    const js = want_js(nativeText) ? run("node", [path.join(root, "bin/limonite.mjs"), "test", "--no-fail-fast", ...feats], jsLints) : null;
     if (js) fs.writeFileSync(path.join(dir, "js.log"), js.stdout + js.stderr);
     const result = compare(name, v, nativeText, js ? js.stdout + js.stderr : null, js?.error?.code === "ETIMEDOUT");
     fs.writeFileSync(path.join(resultsDir, `${name}.json`), JSON.stringify(result, null, 1) + "\n");
@@ -140,7 +163,9 @@ let totalSame = 0, total = 0;
 for (const r of results) {
   totalSame += r.same; total += r.native;
   for (const d of r.differences) {
-    const i = expected.findIndex((e) => e.crate === r.crate && e.tests.some((p) => glob(p).test(d.test)));
+    // (a name two test files share is `name#2` in the results: an entry names it once)
+    const name = d.test.replace(/#\d+$/, "");
+    const i = expected.findIndex((e) => e.crate === r.crate && e.tests.some((p) => glob(p).test(name)));
     if (i < 0) { unexplained.push({ crate: r.crate, ...d }); continue }
     used.add(i);
     byCategory.set(expected[i].category, (byCategory.get(expected[i].category) ?? 0) + 1);
@@ -177,7 +202,8 @@ function parseEntries(text) {
     if (line === "[[difference]]") { cur = {}; out.push(cur); continue }
     const m = line.match(/^(\w+)\s*=\s*(.*)$/);
     if (!m || !cur) throw new Error(`expected.toml:${i + 1}: not understood: ${line}`);
-    cur[m[1]] = JSON.parse(m[2].replace(/\s+#.*$/, ""));
+    // (the value as it is; else without a trailing comment: a `#` inside a string, as in "#[cfg(..)]", is text)
+    try { cur[m[1]] = JSON.parse(m[2]) } catch { cur[m[1]] = JSON.parse(m[2].replace(/\s+#[^"]*$/, "")) }
   }
   for (const [i, e] of out.entries()) {
     for (const k of ["crate", "category", "reason"]) if (typeof e[k] !== "string") throw new Error(`expected.toml, entry ${i + 1}: \`${k}\` (text) is missing`);

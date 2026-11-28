@@ -1,11 +1,17 @@
 {
  "crate": "lazy_static",
  "version": "1.5.1",
- "limonite": "ceae6ab",
+ "limonite": "af475b9",
  "date": "2026-11-28",
- "native": 0,
- "same": 0,
+ "native": 10,
+ "same": 9,
  "hostOnly": 0,
- "differences": [],
- "problem": "no tests run natively: error: use of deprecated constant `std::u32::MAX`: replaced by the `MAX` associated constant on this type"
+ "differences": [
+  {
+   "test": "test_meta",
+   "native": "ok",
+   "js": "FAILED",
+   "why": "assertion failed: &STRING as *const _ != &copy_of_string as *const _"
+  }
+ ]
 }

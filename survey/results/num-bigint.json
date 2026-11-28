@@ -1,7 +1,7 @@
 {
  "crate": "num-bigint",
  "version": "0.4.8",
- "limonite": "ceae6ab",
+ "limonite": "af475b9",
  "date": "2026-11-28",
  "native": 168,
  "same": 166,
@@ -16,7 +16,8 @@
   {
    "test": "test_scalar_div_rem_zero#2",
    "native": "ok",
-   "js": "FAILED"
+   "js": "FAILED",
+   "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
   }
  ]
 }

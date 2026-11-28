@@ -1,11 +1,11 @@
 {
  "crate": "toml",
  "version": "0.8.23",
- "limonite": "c98d29d",
+ "limonite": "af475b9",
  "date": "2026-11-28",
  "native": 0,
  "same": 0,
  "hostOnly": 0,
  "differences": [],
- "problem": "no tests run natively: "
+ "problem": "not run: its published package has no tests (they live in its repository's workspace)"
 }

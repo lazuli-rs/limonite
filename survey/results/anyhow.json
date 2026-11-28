@@ -1,7 +1,7 @@
 {
  "crate": "anyhow",
  "version": "1.0.105",
- "limonite": "ceae6ab",
+ "limonite": "af475b9",
  "date": "2026-11-28",
  "native": 75,
  "same": 74,
@@ -11,7 +11,7 @@
    "test": "ui",
    "native": "ok",
    "js": "FAILED",
-   "why": "\u001b[0m\u001b[1m\u001b[31mERROR\u001b[0m: failed to execute cargo: operation not supported on this platform"
+   "why": "ERROR: failed to execute cargo: operation not supported on this platform"
   }
  ]
 }

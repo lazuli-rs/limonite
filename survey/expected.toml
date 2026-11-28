@@ -8,3 +8,285 @@
 # category = "threads"             # threads | unwinding | pointer-width | filesystem | processes | debug-assertions | ...
 # reason = "..."                   # one or two sentences: why it differs and why that is expected
 # link = "docs/PROTOTYPE.md#..."   # optional: where it is discussed
+
+[[difference]]
+crate = "anyhow"
+tests = ["ui"]
+category = "processes"
+reason = "It runs cargo (a compile-fail test through trybuild); starting processes isn't supported in JS."
+
+[[difference]]
+crate = "arrayvec"
+tests = ["deny_max_capacity_arrayvec_value_const", "deny_max_capacity_arrayvec_value"]
+category = "pointer-width"
+reason = "The test is #[cfg(target_pointer_width = \"64\")] (or not for 16 and 32 bits): a size or capacity check that doesn't exist on Limonite's 32-bit target."
+
+[[difference]]
+crate = "arrayvec"
+tests = ["test_drop_panics"]
+category = "unwinding"
+reason = "It catches a panic with catch_unwind, which needs panic=unwind; Limonite builds with panic=abort, so the caught panic stops the test instead."
+
+[[difference]]
+crate = "bytes"
+tests = ["buf::buf_impl::tests::sign_extend_more_than_eight_bytes_panics_in_debug"]
+category = "debug-assertions"
+reason = "The test exists only with debug assertions: the native run is a debug build, the JS run a release one."
+
+[[difference]]
+crate = "bytes"
+tests = ["owned_safe_drop_on_as_ref_panic", "split_off_to_at_gt_len"]
+category = "unwinding"
+reason = "The test is #[cfg_attr(not(panic = \"unwind\"), ignore)]; Limonite builds with panic=abort."
+
+[[difference]]
+crate = "bytes"
+tests = ["stress"]
+category = "platform"
+reason = "The test is #[cfg(not(target_family = \"wasm\"))]: left out of wasm builds by the crate."
+
+[[difference]]
+crate = "bytes"
+tests = ["sanity_check_odd_allocator"]
+category = "global-allocator"
+reason = "It checks that the test's #[global_allocator] returns odd addresses; Limonite's output never calls a custom global allocator (it warns so at build time)."
+
+[[difference]]
+crate = "chrono"
+tests = ["offset::local::tz_info::rule::tests::test_all_year_dst", "offset::local::tz_info::rule::tests::test_full", "offset::local::tz_info::rule::tests::test_invalid_offset_hour", "offset::local::tz_info::rule::tests::test_negative_dst", "offset::local::tz_info::rule::tests::test_negative_hour", "offset::local::tz_info::rule::tests::test_quoted", "offset::local::tz_info::rule::tests::test_rule_day", "offset::local::tz_info::rule::tests::test_transition_rule", "offset::local::tz_info::rule::tests::test_transition_rule_overflow", "offset::local::tz_info::rule::tests::test_v3_file", "offset::local::tz_info::timezone::tests::test_error", "offset::local::tz_info::timezone::tests::test_leap_seconds", "offset::local::tz_info::timezone::tests::test_leap_seconds_overflow", "offset::local::tz_info::timezone::tests::test_no_dst", "offset::local::tz_info::timezone::tests::test_no_tz_string", "offset::local::tz_info::timezone::tests::test_time_zone", "offset::local::tz_info::timezone::tests::test_tz_ascii_str", "offset::local::tz_info::timezone::tests::test_v1_file_with_leap_seconds", "offset::local::tz_info::timezone::tests::test_v2_file", "offset::local::tz_info::timezone::tests::test_time_zone_from_posix_tz", "try_verify_against_date_command"]
+category = "platform"
+reason = "The tests are in offset::local::tz_info, a module chrono builds only on Unix."
+
+[[difference]]
+crate = "futures"
+tests = ["join_size", "select_on_non_unpin_size", "select_size", "try_join_size"]
+category = "pointer-width"
+reason = "A size test, #[cfg_attr(not(target_pointer_width = \"64\"), ignore)]."
+
+[[difference]]
+crate = "futures"
+tests = ["concurrent", "or_else_drops_eagerly", "map_err", "then_drops_eagerly", "map_ok", "and_then_drops_eagerly", "select4", "basic_try_future_combinators", "basic_future_combinators", "one_thread", "drop_on_one_task_ok", "two_threads", "many_threads", "oneshot_send1", "oneshot_drop_tx2", "oneshot_send3", "oneshot_drop_tx1", "oneshot_send2", "stress", "lots", "flatten_unordered", "clear_in_loop", "basic"]
+category = "threads"
+reason = "It starts a thread; Limonite doesn't emulate threads, so spawning one fails (Unsupported) as it should on the web."
+
+[[difference]]
+crate = "futures"
+tests = ["join1", "join3", "join5", "select1", "join2", "join4", "select2", "select3", "mutex_contested"]
+category = "threads"
+reason = "It runs futures on a thread pool (futures-executor's ThreadPool) and waits with thread::sleep; threads aren't emulated."
+
+[[difference]]
+crate = "futures"
+tests = ["panic_while_poll", "panicking_future_dropped", "panic_in_the_middle_of_the_stream", "proper_refcount_on_wake_panic"]
+category = "unwinding"
+reason = "It catches a panic with catch_unwind, which needs panic=unwind; Limonite builds with panic=abort, so the caught panic stops the test instead."
+
+[[difference]]
+crate = "hashbrown"
+tests = ["map::test_map::test_catch_panic_clone_from_when_len_is_equal", "map::test_map::test_catch_panic_clone_from_when_len_is_not_equal", "raw::test_map::test_catch_panic_clone_from", "map::test_map_with_mmap_allocations::test_tiny_allocation_gets_rounded_to_page_size"]
+category = "unwinding"
+reason = "The test exists only with #[cfg(panic = \"unwind\")]; Limonite builds with panic=abort."
+
+[[difference]]
+crate = "hashbrown"
+tests = ["hashmap_reserve_survives_panicking_build_hasher"]
+category = "unwinding"
+reason = "It catches a panic with catch_unwind, which needs panic=unwind; Limonite builds with panic=abort, so the caught panic stops the test instead."
+
+[[difference]]
+crate = "hex"
+tests = ["test_readme_deps", "test_html_root_url"]
+category = "filesystem"
+reason = "It reads files from the crate's folder; Limonite's std has no file system in JS (a browser has none)."
+
+[[difference]]
+crate = "indexmap"
+tests = ["drain_bounds", "replace_index", "vacant_replace_index"]
+category = "unwinding"
+reason = "It catches a panic with catch_unwind, which needs panic=unwind; Limonite builds with panic=abort, so the caught panic stops the test instead."
+
+[[difference]]
+crate = "itertools"
+tests = ["zip_eq_panics"]
+category = "unwinding"
+reason = "It catches a panic with catch_unwind, which needs panic=unwind; Limonite builds with panic=abort, so the caught panic stops the test instead."
+
+[[difference]]
+crate = "lazy_static"
+tests = ["test_meta"]
+category = "addresses"
+reason = "It asserts that a copy of a zero-sized value has a different address; Rust doesn't promise distinct addresses for zero-sized values, and in Limonite they compare equal."
+
+[[difference]]
+crate = "minijinja"
+tests = ["compiler::instructions::test_sizes", "value::tests::test_sizes"]
+category = "pointer-width"
+reason = "The test is #[cfg(target_pointer_width = \"64\")] (or not for 16 and 32 bits): a size or capacity check that doesn't exist on Limonite's 32-bit target."
+
+[[difference]]
+crate = "minijinja"
+tests = ["value::ops::tests::test_repeated_seq_add_does_not_overflow_stack"]
+category = "threads"
+reason = "It runs its check on a new thread with a 1 MiB stack; threads aren't emulated."
+
+[[difference]]
+crate = "nom"
+tests = ["internal::tests::size_test", "issue_1231_bits_expect_fn_closure", "issue_1282_findtoken_char", "issue_1459_clamp_capacity", "issue_1586_parser_iterator_impl", "issue_1617_count_parser_returning_zero_size", "issue_655", "issue_848_overflow_incomplete_bits_to_bytes", "issue_942", "issue_many_m_n_with_zeros", "issue_x_looser_fill_bounds", "take_till_issue", "usize_length_bytes_issue", "parse_int::issue_142", "overflow_incomplete_count", "overflow_incomplete_length_bytes", "overflow_incomplete_length_data", "overflow_incomplete_length_count", "overflow_incomplete_many0", "overflow_incomplete_many1", "overflow_incomplete_many_m_n", "overflow_incomplete_many_till", "overflow_incomplete_tuple"]
+category = "pointer-width"
+reason = "size_test is #[cfg(target_pointer_width = \"64\")]; tests/issues.rs doesn't compile at 32 bits (a literal out of range for a 32-bit usize), so its tests don't run."
+
+[[difference]]
+crate = "num-bigint"
+tests = ["test_scalar_div_rem_zero"]
+category = "unwinding"
+reason = "It catches a panic with catch_unwind, which needs panic=unwind; Limonite builds with panic=abort, so the caught panic stops the test instead."
+
+[[difference]]
+crate = "once_cell"
+tests = ["imp::tests::test_size"]
+category = "pointer-width"
+reason = "The test is #[cfg(target_pointer_width = \"64\")] (or not for 16 and 32 bits): a size or capacity check that doesn't exist on Limonite's 32-bit target."
+
+[[difference]]
+crate = "once_cell"
+tests = ["imp::tests::stampede_once"]
+category = "threads"
+reason = "It starts a thread; Limonite doesn't emulate threads, so spawning one fails (Unsupported) as it should on the web."
+
+[[difference]]
+crate = "once_cell"
+tests = ["imp::tests::poison_bad", "imp::tests::wait_for_force_to_finish", "race::once_bool_smoke_test", "race::once_ref_smoke_test", "race::once_non_zero_usize_smoke_test", "race::once_non_zero_usize_first_wins", "race_once_box::once_box_first_wins", "sync_lazy::lazy_new", "sync_lazy::static_lazy", "sync_once_cell::get_does_not_block", "sync_once_cell::once_cell", "sync_once_cell::once_cell_drop", "sync_lazy::lazy_poisoning", "sync_once_cell::get_or_try_init", "sync_once_cell::wait", "sync_once_cell::wait_panic", "unsync_lazy::lazy_poisoning", "unsync_once_cell::get_or_try_init", "race_once_box::once_box_smoke_test", "sync_once_cell::once_cell_does_not_leak_partially_constructed_boxes", "sync_once_cell::get_or_init_stress"]
+category = "unwinding"
+reason = "It catches a panic with catch_unwind, which needs panic=unwind; Limonite builds with panic=abort, so the caught panic stops the test instead."
+
+[[difference]]
+crate = "once_cell"
+tests = ["race::once_ref_set"]
+category = "addresses"
+reason = "It takes the address of a reference to a plain value that arrived as an argument or return value; such references are the value itself in Limonite, which refuses the address loudly (docs/PROTOTYPE.md, deferred)."
+
+[[difference]]
+crate = "ordered-float"
+tests = ["not_nan_panic_safety"]
+category = "unwinding"
+reason = "It catches a panic with catch_unwind, which needs panic=unwind; Limonite builds with panic=abort, so the caught panic stops the test instead."
+
+[[difference]]
+crate = "petgraph"
+tests = ["iso_large"]
+category = "filesystem"
+reason = "It reads files from the crate's folder; Limonite's std has no file system in JS (a browser has none)."
+
+[[difference]]
+crate = "petgraph"
+tests = ["uf_rand", "uf_u8_checked", "uf_u8"]
+category = "entropy"
+reason = "It seeds rand 0.5's thread_rng, which has no entropy source on the web without wasm-bindgen's extern blocks."
+
+[[difference]]
+crate = "pulldown-cmark"
+tests = ["parse::test::body_size", "parse::test::node_size", "strings::test_special_string::inlinestr_fits_twentytwo", "strings::test_special_string::inlinestr_not_fits_twentythree", "strings::test_special_string::small_boxed_str_clones_to_stack"]
+category = "pointer-width"
+reason = "The test is #[cfg(target_pointer_width = \"64\")] (or not for 16 and 32 bits): a size or capacity check that doesn't exist on Limonite's 32-bit target."
+
+[[difference]]
+crate = "rand"
+tests = ["distr::uniform::float::tests::test_float_assertions"]
+category = "unwinding"
+reason = "The test exists only with #[cfg(panic = \"unwind\")]; Limonite builds with panic=abort."
+
+[[difference]]
+crate = "rand"
+tests = ["rngs::xoshiro256plusplus::tests::reference", "rngs::xoshiro256plusplus::tests::stable_seed_from_u64_and_from_seed"]
+category = "pointer-width"
+reason = "The test is #[cfg(target_pointer_width = \"64\")] (or not for 16 and 32 bits): a size or capacity check that doesn't exist on Limonite's 32-bit target."
+
+[[difference]]
+crate = "ropey"
+tests = ["tree::node_children::tests::search_char_idx_02", "tree::node_children::tests::search_line_break_idx_04"]
+category = "debug-assertions"
+reason = "The test exists only with debug assertions: the native run is a debug build, the JS run a release one."
+
+[[difference]]
+crate = "ropey"
+tests = ["clone_rope_to_thread"]
+category = "threads"
+reason = "It starts a thread; Limonite doesn't emulate threads, so spawning one fails (Unsupported) as it should on the web."
+
+[[difference]]
+crate = "serde_json"
+tests = ["ui"]
+category = "processes"
+reason = "It runs cargo (a compile-fail test through trybuild); starting processes isn't supported in JS."
+
+[[difference]]
+crate = "serde_json"
+tests = ["test_deserialize_from_stream"]
+category = "network"
+reason = "It reads JSON from a TcpListener on localhost, fed by a thread; std has no sockets in JS (a browser has none)."
+
+[[difference]]
+crate = "slab"
+tests = ["compact_handles_closure_panic"]
+category = "unwinding"
+reason = "It catches a panic with catch_unwind, which needs panic=unwind; Limonite builds with panic=abort, so the caught panic stops the test instead."
+
+[[difference]]
+crate = "slab"
+tests = ["key_of_layout_optimizable", "key_of_tagged", "key_of_zst"]
+category = "addresses"
+reason = "It takes the address of a reference to a plain value that arrived as an argument or return value; such references are the value itself in Limonite, which refuses the address loudly (docs/PROTOTYPE.md, deferred)."
+
+[[difference]]
+crate = "smallvec"
+tests = ["tests::insert_many_panic::panic_late_at_start", "tests::insert_many_panic::panic_early_at_start", "tests::insert_many_panic::panic_late_at_end", "tests::insert_many_panic::panic_early_in_middle", "tests::insert_many_panic::panic_early_at_end", "tests::test_retain_panic_preserves_unprocessed_tail"]
+category = "unwinding"
+reason = "It catches a panic with catch_unwind, which needs panic=unwind; Limonite builds with panic=abort, so the caught panic stops the test instead."
+
+[[difference]]
+crate = "smol_str"
+tests = ["smol_str_is_smol"]
+category = "pointer-width"
+reason = "The test is #[cfg(target_pointer_width = \"64\")] (or not for 16 and 32 bits): a size or capacity check that doesn't exist on Limonite's 32-bit target."
+
+[[difference]]
+crate = "textwrap"
+tests = ["word_separators::tests::find_words_colored_text"]
+category = "platform"
+reason = "The test is #[cfg(all(unix, feature = \"std\"))]."
+
+[[difference]]
+crate = "textwrap"
+tests = ["test_readme_deps", "test_changelog", "test_dependency_graph", "test_html_root_url"]
+category = "filesystem"
+reason = "It reads files from the crate's folder; Limonite's std has no file system in JS (a browser has none)."
+
+[[difference]]
+crate = "time"
+tests = ["duration::time_fn"]
+category = "threads"
+reason = "It times std::thread::sleep, which can't block JS's one thread and reports Unsupported."
+
+[[difference]]
+crate = "time"
+tests = ["meta::alignment::case_08", "meta::alignment::case_37", "meta::alignment::case_38", "meta::alignment::case_39", "meta::alignment::case_40", "meta::alignment::case_41", "meta::alignment::case_42", "meta::alignment::case_44"]
+category = "pointer-width"
+reason = "It asserts 64-bit alignments: the types hold pointers, 8-byte aligned on a 64-bit host and 4-byte aligned on Limonite's 32-bit target."
+
+[[difference]]
+crate = "time"
+tests = ["utc_offset::local_offset_success_when_multithreaded"]
+category = "threads"
+reason = "It starts a thread; Limonite doesn't emulate threads, so spawning one fails (Unsupported) as it should on the web."
+
+[[difference]]
+crate = "url"
+tests = ["issue_197", "new_directory_paths", "new_file_paths", "new_path_bad_utf8", "test_url_from_file_path", "test_socket_addrs"]
+category = "platform"
+reason = "The tests are #[cfg(any(unix, windows))] (file paths and URLs)."
+
+[[difference]]
+crate = "winnow"
+tests = ["*"]
+category = "test-dependency"
+reason = "Its tests depend on snapbox, which calls std::os::unix::fs::symlink on every target but Windows and so doesn't build for wasm32: no test of winnow's builds for JS."
