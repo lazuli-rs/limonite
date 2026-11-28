@@ -93,6 +93,9 @@ const KEYS: &[&str] = &[
     "alloc::rcs::rc::Rc::new_uninit_in", "alloc::rcs::arc::Arc::new_uninit_in", "alloc::rc::Rc::new_uninit_in", "alloc::sync::Arc::new_uninit_in",
     "alloc::rcs::rc::Rc::as_ptr", "alloc::rcs::arc::Arc::as_ptr", "alloc::rc::Rc::as_ptr", "alloc::sync::Arc::as_ptr",
     "alloc::rcs::rc::Rc::from_raw_in", "alloc::rcs::arc::Arc::from_raw_in", "alloc::rc::Rc::from_raw_in", "alloc::sync::Arc::from_raw_in",
+    // (a Weak of a trait object only: the others compile std's body)
+    "alloc::rcs::rc::Weak::as_ptr", "alloc::rcs::arc::Weak::as_ptr", "alloc::rc::Weak::as_ptr", "alloc::sync::Weak::as_ptr",
+    "alloc::rcs::rc::Weak::from_raw_in", "alloc::rcs::arc::Weak::from_raw_in", "alloc::rc::Weak::from_raw_in", "alloc::sync::Weak::from_raw_in",
     "alloc::rcs::rc::Rc::from_box_in", "alloc::rcs::arc::Arc::from_box_in", "alloc::rc::Rc::from_box_in", "alloc::sync::Arc::from_box_in",
     "alloc::rcs::rc::Rc::allocate_for_ptr_in", "alloc::rcs::arc::Arc::allocate_for_ptr_in", "alloc::rcs::rc::Rc::allocate_for_ptr", "alloc::rcs::arc::Arc::allocate_for_ptr", "alloc::rc::Rc::allocate_for_slice", "alloc::sync::Arc::allocate_for_slice", "alloc::rc::Rc::allocate_for_slice_in", "alloc::sync::Arc::allocate_for_slice_in",
     // boxes

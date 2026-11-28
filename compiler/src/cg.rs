@@ -457,7 +457,7 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             _ => return Err(format!("index into {}", pl.ty)),
         })
     }
-    fn field(&self, pl: &Pl<'tcx>, i: FieldIdx, t: Ty<'tcx>) -> R<E> {
+    pub(crate) fn field(&self, pl: &Pl<'tcx>, i: FieldIdx, t: Ty<'tcx>) -> R<E> {
         let cx = self.cx;
         if cx.sized(t) && cx.void(t) { return Ok(E::Undef) }
         if !cx.sized(pl.ty) {

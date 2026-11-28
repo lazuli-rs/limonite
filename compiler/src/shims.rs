@@ -1,5 +1,5 @@
 //! Replacements for the std functions listed in overlay.rs. `None` means: compile the real body.
-use crate::cg::{F, R};
+use crate::cg::{F, Pl, R};
 use crate::intrinsics::elem_ref;
 use crate::js::*;
 use crate::rep::Kind;
@@ -15,6 +15,18 @@ fn zero<'tcx>(f: &F<'_, 'tcx>, t: Ty<'tcx>) -> E {
 }
 fn ref_is_ptr<'tcx>(cx: &crate::cg::Cx<'tcx>, t: Ty<'tcx>) -> bool { !cx.ind(t) && matches!(cx.kind(Ty::new_imm_ref(cx.tcx, cx.tcx.lifetimes.re_erased, t)), Kind::Ref(_)) }
 fn is_usize(t: Option<Ty<'_>>) -> bool { t.is_some_and(|t| t.is_usize()) }
+/// The RcInner/ArcInner type of an Rc or Arc, through the pointer inside it (and NonNull's pattern type)
+fn rc_inner<'tcx>(cx: &crate::cg::Cx<'tcx>, rc: Ty<'tcx>) -> Option<Ty<'tcx>> {
+    let mut t = rc;
+    for _ in 0..6 {
+        if let ty::Pat(b, _) = t.kind() { t = *b; continue }
+        if let Some(p) = t.builtin_deref(true) { return Some(p) }
+        t = cx.fields(t, rustc_abi::FIRST_VARIANT).first()?.1;
+    }
+    None
+}
+/// An unsized type ending in a trait object (`dyn Fn()`, `RefCell<dyn T>`)
+fn dyn_tail<'tcx>(cx: &crate::cg::Cx<'tcx>, t: Ty<'tcx>) -> bool { !cx.sized(t) && matches!(cx.tcx.struct_tail_for_codegen(t, cx.env).kind(), ty::Dynamic(..)) }
 
 pub fn shim<'tcx>(f: &mut F<'_, 'tcx>, key: &'static str, inst: Instance<'tcx>, a: &[(E, Ty<'tcx>)], dt: Ty<'tcx>, si: SourceInfo) -> R<Option<E>> {
     let cx = f.cx;
@@ -224,13 +236,7 @@ pub fn shim<'tcx>(f: &mut F<'_, 'tcx>, key: &'static str, inst: Instance<'tcx>, 
         // Rc/Arc::new_uninit: the counts and a value with nothing in it yet, to be written through the pointer
         k if (k.ends_with("Arc::new_uninit") || k.ends_with("Rc::new_uninit") || k.ends_with("Arc::new_uninit_in") || k.ends_with("Rc::new_uninit_in")) && t0.is_some_and(|t| cx.sized(t)) => {
             // the RcInner/ArcInner type, through the pointer inside Rc/Arc (and NonNull's pattern type)
-            let mut t = dt; let mut inner = None;
-            for _ in 0..6 {
-                if let ty::Pat(b, _) = t.kind() { t = *b; continue }
-                if let Some(p) = t.builtin_deref(true) { inner = Some(p); break }
-                match cx.fields(t, rustc_abi::FIRST_VARIANT).first() { Some(f) => t = f.1, None => break }
-            }
-            let inner = inner.ok_or("Rc/Arc inner type")?;
+            let inner = rc_inner(cx, dt).ok_or("Rc/Arc inner type")?;
             cx.flag(inner, |c| c.raw = true);
             let fs: Vec<E> = cx.fields(inner, rustc_abi::FIRST_VARIANT).into_iter().filter(|f| !cx.void(f.1)).map(|(n, ft)| if n == "strong" || n == "weak" { num(1) } else { cx.blank(ft) }).collect();
             E::New(cx.class(inner), fs)
@@ -245,6 +251,24 @@ pub fn shim<'tcx>(f: &mut F<'_, 'tcx>, key: &'static str, inst: Instance<'tcx>, 
             if cx.void(t) { E::New("ZstIn".into(), vec![inner]) } else { call(if cx.ind(t) { "$first" } else { "$field" }, vec![inner, E::Str(field.into())]) }
         }
         k if (k.ends_with("Arc::from_raw_in") || k.ends_with("Rc::from_raw_in")) && t0.is_some_and(|t| cx.sized(t)) => call("$container", vec![x(0)]),
+        // the same for a trait object (`Rc<dyn Fn()>`, `Arc<RefCell<dyn T>>`): std moves the value's pointer back by the
+        // value's offset, which a pointer to an object cannot do; the pointer as_ptr gave knows its block instead
+        k if k.ends_with("::as_ptr") && (k.contains("Arc::") || k.contains("Rc::") || k.contains("Weak::")) && t0.is_some_and(|t| dyn_tail(cx, t)) => {
+            let t = t0.unwrap();
+            let inner = rc_inner(cx, a[0].1.builtin_deref(true).unwrap_or(a[0].1)).ok_or("Rc/Arc inner type")?;
+            let block = stable(f, match cx.kind(a[0].1) { Kind::RefVal(_) => x(0), _ => deref(x(0)) });
+            let field = if k.contains("arc::") || k.contains("sync::") { "data" } else { "value" };
+            let i = cx.fields(inner, rustc_abi::FIRST_VARIANT).iter().position(|f| f.0 == field).ok_or("Rc/Arc value field")?;
+            let tail = f.field(&Pl { e: block.clone(), ty: inner, variant: None }, rustc_abi::FieldIdx::from_usize(i), t)?;
+            let raw = call("$dynRaw", vec![tail, mem(block.clone(), "p")]);
+            // a Weak that never had a block (`Weak::new()`, unsized) gives its dangling pointer back as it is
+            if k.contains("Weak::") { E::Cond(b(bin("===", call("$addrOf", vec![mem(block.clone(), "p")]), num(u32::MAX))), b(block), b(raw)) } else { raw }
+        }
+        k if k.ends_with("::from_raw_in") && (k.contains("Arc::") || k.contains("Rc::") || k.contains("Weak::")) && t0.is_some_and(|t| dyn_tail(cx, t)) => call("$dynInner", vec![x(0)]),
+        // a slice or str: its array knows the block it ends (`$tail`), whatever the elements' size
+        // (a Weak's too: a dangling one, unsized from `Weak::<[T; N]>::new()`, has already stopped in as_ptr)
+        k if k.ends_with("::from_raw_in") && (k.contains("Arc::") || k.contains("Rc::") || k.contains("Weak::")) && matches!(cx.kind(a[0].1), Kind::Slice(_)) => call("$owner", vec![x(0)]),
+        k if k.contains("Weak::") && (k.ends_with("::as_ptr") || k.ends_with("::from_raw_in")) => return Ok(None),
         // libtest's entry points: the runner is in the runtime ($testMain)
         "test::test_main_env_args_abort" | "test::test_main_env_args" | "test::test_main_static" | "test::test_main_static_abort" => call("$testMain", vec![x(0)]),
         // Box<dyn T> into Rc/Arc<dyn T>: the new inner block holds the box's object, which moves (std copies its bytes)

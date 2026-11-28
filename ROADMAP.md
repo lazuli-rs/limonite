@@ -26,7 +26,6 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
 * **A correctness gap in formatting:** `format_args!` that the optimizer doesn't turn into a template goes through the
   runtime path, where a formatter's error panics instead of returning `Err(fmt::Error)` (`tests/fmterr.rs` under
   `JS_NOOPT`).
-* **`Rc::from_raw` of an unsized `Rc<dyn Fn>`** gives a silent wrong answer; it must at least throw.
 * **Not run yet:** the torture tests and gates 3 and 4 of docs/DESIGN.md; the optimizer passes are tested by programs,
   not proven or fuzzed.
 

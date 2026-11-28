@@ -765,6 +765,15 @@ export class ZstIn {
   get $v() { return undefined; }
   set $v(x) {}
 }
+// Rc/Arc::as_ptr and from_raw of a trait object (compiler/src/shims.rs). The value's pointer is a field pointer into
+// its block, or the value's own object, which as_ptr notes the block of
+export function $dynRaw(d, o) { if (!(d.p instanceof FieldRef) && Object(d.p) === d.p) parents.set(d.p, o); return d; }
+export function $dynInner(d) {
+  if (d.p instanceof Addr) return d; // a dangling Weak's
+  const o = d.p instanceof FieldRef ? d.p.o : parents.get(d.p);
+  if (o === undefined) throw new Error("Rc::from_raw of a trait object pointer that Rc::as_ptr or into_raw did not give");
+  return new Dyn(o, d.vt);
+}
 export function $container(p, d, size, from) {
   if (p instanceof ZstIn) return p.o;
   if (p === null || p instanceof Addr) return p;

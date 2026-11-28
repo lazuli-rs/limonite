@@ -48,9 +48,7 @@ Measure each one yourself. These are leads, not promises.
 6. The previous agent's leftovers:
    * `TypeId::of` allocates four address objects per call (constants, if writes to a whole TypeId place are ruled
      out);
-   * the Err class for `Result<.., Thrown>` could hold the Thrown's fields directly;
-   * `Rc::from_raw` of an unsized `Rc<dyn Fn>` gives a silent wrong answer. It must at least throw; fix this first,
-     it is a correctness bug.
+   * the Err class for `Result<.., Thrown>` could hold the Thrown's fields directly.
 
 * A correctness gap, found while adding source maps: `format_args!` that the optimizer doesn't turn into a template
   goes through the runtime `$args`/`$show` path. There a formatter's error is a panic (`$fmtFailed`), not the
