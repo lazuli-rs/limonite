@@ -29,7 +29,9 @@ const deps = [...fs.readFileSync(path.join(here, "Cargo.toml"), "utf8").split("[
 const flags = process.argv.slice(2).filter((a) => a.startsWith("--")), picked = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const reportOnly = flags.includes("--report"), strict = flags.includes("--strict"), fromLogs = flags.includes("--from-logs");
 const names = picked.length ? picked : deps;
-const registry = fs.readdirSync(path.join(os.homedir(), ".cargo/registry/src")).map((d) => path.join(os.homedir(), ".cargo/registry/src", d));
+// cargo's downloaded sources (only runs need them: --report and --from-logs work without)
+const registrySrc = path.join(process.env.CARGO_HOME ?? path.join(os.homedir(), ".cargo"), "registry/src");
+const registry = fs.existsSync(registrySrc) ? fs.readdirSync(registrySrc).map((d) => path.join(registrySrc, d)) : [];
 // outcome of every test, from libtest's output: name -> ok | FAILED | ignored
 const outcomes = (text) => {
   const m = new Map();
