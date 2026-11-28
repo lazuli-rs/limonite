@@ -1,0 +1,57 @@
+# By hand only: Limonite's prebuilt bundles (release/bundle.sh), one per platform, each checked by the harness, then a
+# draft GitHub release v<version> holding them and their sha256 sums. Nothing is published until a person publishes
+# the draft (release/README.md has the steps, including the CLI's bundles.txt).
+name: release
+on:
+  workflow_dispatch:
+
+jobs:
+  bundle:
+    strategy:
+      fail-fast: false
+      matrix:
+        # (no Intel Mac yet: GitHub's Intel macOS runners are being retired)
+        os: [macos-latest, ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: The pinned nightly
+        run: |
+          rustup toolchain install nightly-2026-11-24 --profile minimal \
+            --component rust-src,rustc-dev,llvm-tools --target wasm32-unknown-unknown,wasm32-wasip1
+      - name: Bundle
+        run: release/bundle.sh build/bundle
+      - name: The harness, on the bundle's backend and std
+        run: |
+          H=$(ls -d build/bundle/limonite-*/ | head -1)
+          mkdir -p build/check && tar -xzf build/bundle/$(basename $H).tar.gz -C build/check
+          H=$PWD/build/check/$(basename $H)
+          LIMONITE_BACKEND=$H/lib/$(ls $H/lib/) LIMONITE_SYSROOT=$H/sysroot node harness/run.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bundle-${{ matrix.os }}
+          path: |
+            build/bundle/*.tar.gz
+            build/bundle/*.tar.gz.sha256
+
+  draft:
+    needs: bundle
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { path: dist, merge-multiple: true }
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(sed -n 's/^version = "\(.*\)"/\1/p' cli/Cargo.toml | head -1)
+          (cd dist && cat *.sha256 > bundles.txt && cat bundles.txt)
+          gh release create "v$V" --draft --target "$GITHUB_SHA" --title "Limonite $V" \
+            --notes "Prebuilt Limonite $V. bundles.txt holds their sha256 sums: copy it into cli/bundles.txt before publishing limonite-cli (release/README.md)." \
+            dist/*.tar.gz dist/bundles.txt

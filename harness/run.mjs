@@ -30,8 +30,12 @@ let jsBad = 0;
 if (jsList.length) {
   // the js crates must be built by the current backend against the current sysroot
   const lib = path.join(ROOT, "build/crates/libjs.rlib"), age = (f) => (fs.existsSync(f) ? fs.statSync(f).mtimeMs : Infinity);
-  const inputs = [process.env.LIMONITE_BACKEND ?? path.join(ROOT, "compiler/target/debug", { darwin: "librustc_codegen_js.dylib", win32: "rustc_codegen_js.dll" }[process.platform] ?? "librustc_codegen_js.so"), path.join(ROOT, "build/sysroot/lib/rustlib/wasm32-unknown-unknown/lib"), ...fs.readdirSync(path.join(ROOT, "crates")).map((f) => path.join(ROOT, "crates", f))];
-  if (!fs.existsSync(lib) || inputs.some((f) => age(f) > age(lib))) {
+  const backend = process.env.LIMONITE_BACKEND ?? path.join(ROOT, "compiler/target/debug", { darwin: "librustc_codegen_js.dylib", win32: "rustc_codegen_js.dll" }[process.platform] ?? "librustc_codegen_js.so");
+  const sysroot = process.env.LIMONITE_SYSROOT ?? path.join(ROOT, "build/sysroot");
+  const inputs = [backend, path.join(sysroot, "lib/rustlib/wasm32-unknown-unknown/lib"), ...fs.readdirSync(path.join(ROOT, "crates")).map((f) => path.join(ROOT, "crates", f))];
+  // (and when they were built against another backend or std: build-crates.sh's for.txt)
+  const forFile = path.join(ROOT, "build/crates/for.txt"), builtFor = fs.existsSync(forFile) ? fs.readFileSync(forFile, "utf8").trim() : "";
+  if (!fs.existsSync(lib) || inputs.some((f) => age(f) > age(lib)) || builtFor !== `${backend} ${sysroot}`) {
     const r = spawnSync(path.join(ROOT, "build-crates.sh"), { encoding: "utf8" });
     if (r.status !== 0) { console.log("FAIL build-crates.sh\n" + r.stderr.slice(0, 1500)); process.exit(1); }
   }

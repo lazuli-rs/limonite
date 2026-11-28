@@ -13,6 +13,9 @@ Run what a change could affect before calling it done, and say what you ran:
 * `node harness/run.mjs`: every program in `tests/` and `programs/` must print what its native build prints
   (109 of 109), and `jscrates/` must match (10 of 10);
 * `node bin/limonite.mjs test` in `port/`;
+* `release/bundle.sh <dir outside the repo>` after changing what a build reads from the checkout (`bin/`, `runtime/`,
+  `crates/`, the build scripts), then the harness on it: `LIMONITE_BACKEND=<bundle>/lib/<lib> LIMONITE_SYSROOT=<bundle>/sysroot
+  node harness/run.mjs`; `cargo +stable build` in `cli/` after changing it (release/README.md);
 * the crate survey, for changes that can move it: `node survey/suites.mjs <crate> ...` for the crates concerned, then
   `node survey/suites.mjs --report --strict`. Every difference must stay explained in `survey/expected.toml`; a new one
   is a bug to fix or, with its reason, a known difference to list. Never list one to make a number look better;

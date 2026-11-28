@@ -5,10 +5,11 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
 
 ## Using it
 
-* **Install without building.** Today a user installs the pinned nightly and runs `./build-sysroot.sh`. Ship the
-  backend and std prebuilt per platform, fetched once and checked by checksum (the way lazuli-cli fetches Tailwind),
-  behind an installable command: `limonite-cli` or `cargo-limonite` (both names free on crates.io; `limonite-cli` is
-  reserved). The nightly stays hidden: projects keep stable Rust.
+* **Install without building: the first release.** Built: `release/bundle.sh` (the backend and std prebuilt for a
+  platform), `cli/` (`limonite-cli`: installs the nightly through rustup, downloads the bundle once and checks it
+  against the sha256 built into it) and the release workflow (a bundle per platform, checked by the harness, in a
+  draft release). Left: running it, publishing (release/README.md), and pointing lazuli-cli at the installed
+  Limonite (`limonite home`) instead of a checkout beside it.
 * **Windows.** macOS and Linux work; the backend's library name and the build scripts are the starting points.
 * **Releases on crates.io.** `limonite-port`, `limonite-wasm` and the CLI as 0.1.0 (the names are reserved with 0.0.0
   placeholders).

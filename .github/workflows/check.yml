@@ -30,3 +30,7 @@ jobs:
         run: ./build-sysroot.sh
       - name: Harness
         run: node harness/run.mjs
+      - name: The CLI, on stable Rust as users build it
+        run: |
+          rustup toolchain install stable --profile minimal
+          cd cli && cargo +stable build --locked

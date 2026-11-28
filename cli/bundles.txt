@@ -1,0 +1,2 @@
+# The prebuilt bundles of this version (release/bundle.sh): "<sha256>  <file>", one per platform, filled when it is
+# released (release/README.md). A platform with no line has no prebuilt Limonite: limonite says so.

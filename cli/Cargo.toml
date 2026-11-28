@@ -1,0 +1,16 @@
+[package]
+name = "limonite-cli"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Limonite's command: builds, runs and tests Rust crates compiled to JavaScript, with a prebuilt backend it downloads once"
+repository = "https://github.com/lazuli-rs/limonite"
+
+[[bin]]
+name = "limonite"
+path = "src/main.rs"
+
+[dependencies]
+sha2 = "0.10"
+
+[workspace]

@@ -13,9 +13,12 @@ import zlib from "node:zlib";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // LIMONITE_BACKEND: another build of the backend (to test a change while a long run uses the usual one)
 // (the backend is a dynamic library: .dylib on macOS, .so on Linux)
-const BACKEND = process.env.LIMONITE_BACKEND ?? `${ROOT}/compiler/target/debug/${{ darwin: "librustc_codegen_js.dylib", win32: "rustc_codegen_js.dll" }[process.platform] ?? "librustc_codegen_js.so"}`;
+// (an installed bundle, release/bundle.sh, has them in lib/ and sysroot/; a checkout, in compiler/target and build/)
+const LIB = { darwin: "librustc_codegen_js.dylib", win32: "rustc_codegen_js.dll" }[process.platform] ?? "librustc_codegen_js.so";
+const BUNDLED = fs.existsSync(`${ROOT}/bundle.json`);
+const BACKEND = process.env.LIMONITE_BACKEND ?? (BUNDLED ? `${ROOT}/lib/${LIB}` : `${ROOT}/compiler/target/debug/${LIB}`);
 // LIMONITE_SYSROOT: another std built for it (build-sysroot.sh), for a backend change that needs one
-const SYSROOT = process.env.LIMONITE_SYSROOT ?? `${ROOT}/build/sysroot`;
+const SYSROOT = process.env.LIMONITE_SYSROOT ?? (BUNDLED ? `${ROOT}/sysroot` : `${ROOT}/build/sysroot`);
 const FLAGS = [
   `-Zcodegen-backend=${BACKEND}`, `--sysroot=${SYSROOT}`,
   "-Zalways-encode-mir", "-Zub-checks=no", "-Zinline-mir-threshold=100", "-Zinline-mir-hint-threshold=300", "-Copt-level=3", "-Cpanic=abort", "-Coverflow-checks=no", "-Cdebug-assertions=no",
