@@ -91,6 +91,8 @@ function compare(name, v, nativeText, jsText, timedOut) {
     if (why) d.why = why;
     result.differences.push(d);
   }
+  // by name, not in the order the native runner's threads finished them
+  result.differences.sort((a, b) => (a.test < b.test ? -1 : a.test > b.test ? 1 : 0));
   return result;
 }
 const want_js = (nativeText) => [...outcomes(nativeText).keys()].some((k) => !hostOnlyTest(k));
