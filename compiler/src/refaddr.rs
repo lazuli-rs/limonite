@@ -21,12 +21,19 @@ use rustc_middle::ty::{self, Instance, InstanceKind, Ty};
 
 pub fn full() -> bool { std::env::var("JS_REF_ADDR").map_or(true, |v| v != "0") }
 pub fn refval<'tcx>(cx: &Cx<'tcx>, t: Ty<'tcx>) -> bool { matches!(cx.kind(t), Kind::RefVal(_)) }
+/// `JS_OBJ_ADDR=0`: references to objects keep no pointer (docs/ADDRESSES.md step 4 off)
+pub fn objects() -> bool { std::env::var("JS_OBJ_ADDR").map_or(true, |v| v != "0") }
+/// A reference (`&` or `&mut`, not a Box) to an object that is the value itself in the output: a struct, an array, a
+/// class enum. Its address is the object's own, unless it keeps a pointer to where the object sits (docs/ADDRESSES.md)
+pub fn refobj<'tcx>(cx: &Cx<'tcx>, t: Ty<'tcx>) -> bool { full() && objects() && t.is_ref() && matches!(cx.kind(t), Kind::Ref(i) if cx.ind(i) && !cx.is_slot(i) && cx.sized(i) && !cx.void(i)) }
+/// A reference kept as the value it points at: to a plain value, or to an object
+pub fn addr_ref<'tcx>(cx: &Cx<'tcx>, t: Ty<'tcx>) -> bool { refval(cx, t) || refobj(cx, t) }
 /// `Option<&T>` of a plain T: null, or the reference's value (its pointer beside: null, or the pointer)
 pub fn opt_ref<'tcx>(cx: &Cx<'tcx>, t: Ty<'tcx>) -> bool {
     // (null or the value; or, when the value itself may be null, `Option<&Option<u32>>`, a class: cg.rs `ref_value`)
-    full() && matches!(t.kind(), ty::Adt(a, args) if cx.tcx.is_lang_item(a.did(), rustc_attr_ir::LangItem::Option) && args.types().next().is_some_and(|x| refval(cx, x))) && matches!(cx.kind(t), Kind::EnumOpt { .. } | Kind::EnumClass)
+    full() && matches!(t.kind(), ty::Adt(a, args) if cx.tcx.is_lang_item(a.did(), rustc_attr_ir::LangItem::Option) && args.types().next().is_some_and(|x| addr_ref(cx, x))) && matches!(cx.kind(t), Kind::EnumOpt { .. } | Kind::EnumClass)
 }
-pub fn refish<'tcx>(cx: &Cx<'tcx>, t: Ty<'tcx>) -> bool { refval(cx, t) || opt_ref(cx, t) }
+pub fn refish<'tcx>(cx: &Cx<'tcx>, t: Ty<'tcx>) -> bool { addr_ref(cx, t) || opt_ref(cx, t) }
 
 /// Where a local's value comes from, for one assignment
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -41,6 +48,10 @@ pub enum Def<'tcx> {
     Param(usize),
     /// what a call returned (`None`: a callee nobody can follow)
     Call(Option<Instance<'tcx>>),
+    /// what a call through a function pointer or a `dyn` method returned
+    GCall(Group<'tcx>),
+    /// a field of a local struct or tuple of this function (`max_by_key`'s `KeyAndValue { key, value }`)
+    FieldOf(Local, rustc_abi::FieldIdx),
     /// anything else: loaded from memory, made some other way
     Other,
 }
@@ -56,6 +67,10 @@ pub struct Defs<'tcx> {
     pub seeds: FxHashSet<Local>,
     pub defs: FxHashMap<Local, Vec<Def<'tcx>>>,
     pub args: Vec<(Instance<'tcx>, usize, Arg)>,
+    /// each call's arguments of that kind, through a function pointer or a `dyn` method
+    pub gargs: Vec<(Group<'tcx>, usize, Arg)>,
+    /// local structs and tuples whose fields hold such references: where each field's value comes from
+    pub fields: FxHashMap<(Local, rustc_abi::FieldIdx), Vec<FDef>>,
     /// tuples built once from their elements (`_t = (a, b)`): what each element is. A `rust-call` call (a closure
     /// called through `Fn*`) passes its arguments as one tuple, which the callee receives untupled.
     pub tuples: FxHashMap<Local, Vec<Src>>,
@@ -116,7 +131,8 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
     let ty = |l: Local| body.local_decls[l].ty;
     let rf = |l: Local| refish(cx, ty(l));
     let whole = |o: &Operand<'tcx>| match o { Operand::Copy(q) | Operand::Move(q) if q.projection.is_empty() => Some(q.local), _ => None };
-    let mut out = Defs { seeds: Default::default(), defs: Default::default(), args: vec![], tuples: Default::default() };
+    let mut out = Defs { seeds: Default::default(), defs: Default::default(), args: vec![], gargs: vec![], fields: Default::default(), tuples: Default::default() };
+    let aggs = if full { agg_fields(cx, body) } else { Default::default() };
     // tuples built once, from their elements (a second assignment, or one in pieces, makes the tuple unknown)
     let mut twice: FxHashSet<Local> = Default::default();
     for bl in body.basic_blocks.iter() {
@@ -144,11 +160,14 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
             let (p, r) = &**a;
             // where an address is taken: `r as *const T`, `&raw const *r`
             let made = match r {
-                Rvalue::Cast(_, o, to) if to.is_raw_ptr() => whole(o).filter(|q| refval(cx, ty(*q))),
-                Rvalue::RawPtr(_, q) if q.projection.len() == 1 && matches!(q.projection[0], ProjectionElem::Deref) && refval(cx, ty(q.local)) => Some(q.local),
+                Rvalue::Cast(_, o, to) if to.is_raw_ptr() => whole(o).filter(|q| addr_ref(cx, ty(*q))),
+                Rvalue::RawPtr(_, q) if q.projection.len() == 1 && matches!(q.projection[0], ProjectionElem::Deref) && addr_ref(cx, ty(q.local)) => Some(q.local),
                 _ => None,
             };
             if let Some(q) = made { if p.projection.is_empty() && full { candidates.push((q, p.local)) } else { out.seeds.insert(q); } }
+            if let Some(fs) = aggs.get(&p.local) { agg_assign(&mut out.fields, &aggs, p, r, fs) }
+            // (borrowed: its fields may change behind the borrow)
+            if let Rvalue::Ref(_, _, q) | Rvalue::RawPtr(_, q) = r { if let Some(fs) = aggs.get(&q.local) { for f in fs { out.fields.entry((q.local, *f)).or_default().push(FDef::Other) } } }
             if !(p.projection.is_empty() && rf(p.local)) { continue }
             let d = match r {
                 Rvalue::Ref(_, _, q) => match q.projection.iter().position(|e| matches!(e, ProjectionElem::Deref)) {
@@ -163,8 +182,13 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
                 Rvalue::Use(o, _) => match o {
                     Operand::Constant(c) if opt_ref(cx, ty(p.local)) && is_null_const(cx, c) => Def::Null,
                     // a constant reference: its place is one cell per constant (cg.rs `const_ptr`)
-                    Operand::Constant(_) if refval(cx, ty(p.local)) => Def::Root,
+                    Operand::Constant(_) if addr_ref(cx, ty(p.local)) => Def::Root,
                     Operand::Copy(q) | Operand::Move(q) if q.projection.is_empty() && rf(q.local) => Def::From(q.local),
+                    // a field of a local struct or tuple
+                    Operand::Copy(q) | Operand::Move(q) if matches!(q.projection.as_slice(), [ProjectionElem::Field(f, _)] if aggs.get(&q.local).is_some_and(|fs| fs.contains(f))) => {
+                        let ProjectionElem::Field(f, _) = q.projection[0] else { unreachable!() };
+                        Def::FieldOf(q.local, f)
+                    }
                     // an Option's payload: `(o as Some).0`
                     Operand::Copy(q) | Operand::Move(q) if q.projection.len() == 2 && matches!(q.projection[0], ProjectionElem::Downcast(..)) && matches!(q.projection[1], ProjectionElem::Field(f, _) if f.as_usize() == 0) && opt_ref(cx, ty(q.local)) => Def::From(q.local),
                     _ => Def::Other,
@@ -180,32 +204,71 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
         }
         if let TerminatorKind::Call { func, args, destination, .. } = &bl.terminator().kind {
             let c = if full { callee(cx, body, func) } else { None };
-            if let Some(c) = c {
+            let g = if full && c.is_none() { group_of_call(cx, body, func) } else { None };
+            if c.is_some() || g.is_some() {
                 for (i, (t, a)) in flat_args(cx, body, &out.tuples, func, args).into_iter().enumerate() {
                     if !refish(cx, t) { continue }
-                    let src = match a { Src::Const if refval(cx, t) => Arg::Const, Src::Local(q) if rf(q) => Arg::Local(q), _ => Arg::Other };
-                    out.args.push((c, i, src));
+                    let src = match a { Src::Const if addr_ref(cx, t) => Arg::Const, Src::Local(q) if rf(q) => Arg::Local(q), _ => Arg::Other };
+                    if let Some(c) = c { out.args.push((c, i, src)) } else if let Some(g) = g { out.gargs.push((g, i, src)) }
                 }
             }
-            if destination.projection.is_empty() && rf(destination.local) { out.defs.entry(destination.local).or_default().push(Def::Call(c)) }
+            if destination.projection.is_empty() && rf(destination.local) { out.defs.entry(destination.local).or_default().push(match g { Some(g) => Def::GCall(g), None => Def::Call(c) }) }
+            if let Some(fs) = aggs.get(&destination.local) { for f in fs { out.fields.entry((destination.local, *f)).or_default().push(FDef::Other) } }
         }
     }
-    let ro = read_only(body);
-    for (q, ptr) in candidates { if !ro.contains(&ptr) { out.seeds.insert(q); } }
+    // (a pointer made from a reference to an object needs no address to be compared with `==`: rt.js `$peq` tells
+    // objects and their elements' pointers apart without one. One made from a reference to a plain value does: its
+    // `Copied` refuses to be compared)
+    let (ro, ro_eq) = read_only(body);
+    for (q, ptr) in candidates { if !(if refobj(cx, ty(q)) { &ro_eq } else { &ro }).contains(&ptr) { out.seeds.insert(q); } }
     out
+}
+
+/// Where a field of a local struct or tuple comes from
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FDef { Local(Local), Field(Local, rustc_abi::FieldIdx), Root, Other }
+/// Locals of a struct or tuple type with fields holding references of this kind: those fields
+fn agg_fields<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> FxHashMap<Local, Vec<rustc_abi::FieldIdx>> {
+    let mut out = FxHashMap::default();
+    for (l, d) in body.local_decls.iter_enumerated() {
+        let tys: Vec<Ty<'tcx>> = match d.ty.kind() {
+            ty::Tuple(ts) => ts.iter().collect(),
+            ty::Adt(a, args) if a.is_struct() => a.non_enum_variant().fields.iter().map(|f| cx.tcx.normalize_erasing_regions(cx.env, f.ty(cx.tcx, *args))).collect(),
+            _ => continue,
+        };
+        let fs: Vec<rustc_abi::FieldIdx> = tys.iter().enumerate().filter(|(_, t)| refish(cx, **t)).map(|(i, _)| rustc_abi::FieldIdx::from_usize(i)).collect();
+        if !fs.is_empty() && l.as_usize() > body.arg_count { out.insert(l, fs); }
+    }
+    out
+}
+/// An assignment to (a field of) such a local: where its fields' values come from
+fn agg_assign<'tcx>(out: &mut FxHashMap<(Local, rustc_abi::FieldIdx), Vec<FDef>>, aggs: &FxHashMap<Local, Vec<rustc_abi::FieldIdx>>, p: &mir::Place<'tcx>, r: &Rvalue<'tcx>, fs: &[rustc_abi::FieldIdx]) {
+    let of = |o: &Operand<'tcx>| match src_of(o) { Src::Local(q) => FDef::Local(q), Src::Const => FDef::Root, Src::Other => FDef::Other };
+    match (p.projection.as_slice(), r) {
+        ([], Rvalue::Aggregate(k, ops)) if matches!(**k, mir::AggregateKind::Tuple | mir::AggregateKind::Adt(..)) => for f in fs { out.entry((p.local, *f)).or_default().push(ops.get(*f).map_or(FDef::Other, of)) },
+        ([], Rvalue::Use(Operand::Copy(q) | Operand::Move(q), _)) if q.projection.is_empty() && aggs.get(&q.local).is_some_and(|g| g == fs) => for f in fs { out.entry((p.local, *f)).or_default().push(FDef::Field(q.local, *f)) },
+        ([ProjectionElem::Field(f, _)], Rvalue::Use(o, _)) if fs.contains(f) => out.entry((p.local, *f)).or_default().push(of(o)),
+        // (another field: these keep what they had)
+        ([ProjectionElem::Field(f, _)], _) if !fs.contains(f) => {}
+        _ => for f in fs { out.entry((p.local, *f)).or_default().push(FDef::Other) },
+    }
 }
 
 /// Raw pointer locals whose address is never used: only read through (`*p`), or cast into other such locals (std's
 /// `transmute_copy` reads a value through a cast pointer that way). A reference made into one needs no address: its
-/// value can be read through a copy of it.
-fn read_only<'tcx>(body: &Body<'tcx>) -> FxHashSet<Local> {
+/// value can be read through a copy of it. And those whose address is used only to be compared with `==` or `!=`.
+fn read_only<'tcx>(body: &Body<'tcx>) -> (FxHashSet<Local>, FxHashSet<Local>) {
     use mir::visit::{PlaceContext, Visitor};
     // (local, a cast of it into another local)
-    struct V { bad: FxHashSet<Local>, casts: Vec<(Local, Local)> }
+    struct V { bad: FxHashSet<Local>, casts: Vec<(Local, Local)>, eq: FxHashSet<Local> }
     impl<'tcx> Visitor<'tcx> for V {
         fn visit_assign(&mut self, p: &mir::Place<'tcx>, r: &Rvalue<'tcx>, l: mir::Location) {
             if let (true, Rvalue::Cast(CastKind::PtrToPtr, Operand::Copy(q) | Operand::Move(q), _)) = (p.projection.is_empty(), r) {
                 if q.projection.is_empty() { self.casts.push((q.local, p.local)); return }
+            }
+            if let Rvalue::BinaryOp(mir::BinOp::Eq | mir::BinOp::Ne, ops) = r {
+                let whole = |o: &Operand<'tcx>| match o { Operand::Copy(q) | Operand::Move(q) if q.projection.is_empty() => Some(q.local), _ => None };
+                if let (Some(a), Some(b)) = (whole(&ops.0), whole(&ops.1)) { self.eq.insert(a); self.eq.insert(b); self.visit_place(p, PlaceContext::MutatingUse(mir::visit::MutatingUseContext::Store), l); return }
             }
             self.super_assign(p, r, l)
         }
@@ -215,17 +278,22 @@ fn read_only<'tcx>(body: &Body<'tcx>) -> FxHashSet<Local> {
             if !read_through && !defined { self.bad.insert(p.local); }
         }
     }
-    let mut v = V { bad: Default::default(), casts: vec![] };
+    let mut v = V { bad: Default::default(), casts: vec![], eq: Default::default() };
     v.visit_body(body);
     // (the return place leaves the function, though no statement uses it)
     v.bad.insert(mir::RETURN_PLACE);
     // a pointer whose cast is used is used too
-    loop {
-        let more: Vec<Local> = v.casts.iter().filter(|(a, b)| v.bad.contains(b) && !v.bad.contains(a)).map(|x| x.0).collect();
+    let close = |bad: &mut FxHashSet<Local>| loop {
+        let more: Vec<Local> = v.casts.iter().filter(|(a, b)| bad.contains(b) && !bad.contains(a)).map(|x| x.0).collect();
         if more.is_empty() { break }
-        v.bad.extend(more);
-    }
-    (0..body.local_decls.len()).map(Local::from_usize).filter(|l| !v.bad.contains(l)).collect()
+        bad.extend(more);
+    };
+    let mut eq_ok = v.bad.clone();
+    close(&mut eq_ok);
+    let mut strict: FxHashSet<Local> = v.bad.iter().chain(v.eq.iter()).copied().collect();
+    close(&mut strict);
+    let all = || (0..body.local_decls.len()).map(Local::from_usize);
+    (all().filter(|l| !strict.contains(l)).collect(), all().filter(|l| !eq_ok.contains(l)).collect())
 }
 
 /// Within one function only: what keeps a pointer beside it, when there is no whole-program plan (step 3)
@@ -251,7 +319,49 @@ pub fn local_side<'tcx>(d: &Defs<'tcx>) -> FxHashSet<Local> {
 
 /// A place a reference to a plain value can be: a local of a function instance, a parameter, a return value
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Node<'tcx> { Local(Instance<'tcx>, Local), Param(Instance<'tcx>, usize), Ret(Instance<'tcx>) }
+pub enum Node<'tcx> { Local(Instance<'tcx>, Local), Param(Instance<'tcx>, usize), Ret(Instance<'tcx>), GParam(Group<'tcx>, usize), GRet(Group<'tcx>), Field(Instance<'tcx>, Local, rustc_abi::FieldIdx) }
+
+// ---- function pointers and `dyn` methods (docs/ADDRESSES.md step 5)
+
+/// Functions called through one door, which therefore share one form: every function made into a pointer of one type,
+/// or every implementation of one trait method for the types made into a `dyn` (by its parameters after the receiver)
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Group<'tcx> { FnPtr(&'tcx ty::List<Ty<'tcx>>), Method(DefId, &'tcx ty::List<Ty<'tcx>>) }
+fn erased_sig<'tcx>(cx: &Cx<'tcx>, s: ty::PolyFnSig<'tcx>) -> ty::FnSig<'tcx> {
+    let tcx = cx.tcx;
+    tcx.instantiate_bound_regions_with_erased(tcx.normalize_erasing_regions(cx.env, ty::Unnormalized::new_wip(tcx.erase_and_anonymize_regions(s))))
+}
+fn inst_sig<'tcx>(cx: &Cx<'tcx>, i: Instance<'tcx>) -> ty::FnSig<'tcx> { erased_sig(cx, cx.tcx.fn_sig(i.def_id()).instantiate(cx.tcx, i.args).skip_norm_wip()) }
+/// A function-pointer type's group (Rust's ABI only: another ABI's pointer may come from outside)
+pub fn fn_ptr_group<'tcx>(cx: &Cx<'tcx>, t: Ty<'tcx>) -> Option<Group<'tcx>> {
+    if !(full() && matches!(t.kind(), ty::FnPtr(..))) { return None }
+    let s = erased_sig(cx, t.fn_sig(cx.tcx));
+    (s.abi() == rustc_abi::ExternAbi::Rust).then_some(Group::FnPtr(s.inputs_and_output))
+}
+fn method_group<'tcx>(cx: &Cx<'tcx>, item: DefId, s: ty::FnSig<'tcx>) -> Group<'tcx> { Group::Method(item, cx.tcx.mk_type_list(&s.inputs_and_output[1..])) }
+/// A virtual call's group: the trait method, by its parameters after the receiver
+pub fn virtual_group<'tcx>(cx: &Cx<'tcx>, i: Instance<'tcx>) -> Option<Group<'tcx>> {
+    match i.def { InstanceKind::Virtual(d, _) if full() => Some(method_group(cx, d, inst_sig(cx, i))), _ => None }
+}
+/// The group of a call that no body is called for directly: through a function pointer, or a `dyn` method
+pub fn group_of_call<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>, func: &Operand<'tcx>) -> Option<Group<'tcx>> {
+    let tcx = cx.tcx;
+    let t = func.ty(&body.local_decls, tcx);
+    match t.kind() {
+        ty::FnPtr(..) => fn_ptr_group(cx, t),
+        ty::FnDef(d, a) => Instance::try_resolve(tcx, cx.env, *d, tcx.instantiate_bound_regions_with_erased(*a)).ok().flatten().and_then(|i| virtual_group(cx, i)),
+        _ => None,
+    }
+}
+/// The trait method an instance implements for a type made into a `dyn`: the group its virtual calls are in
+fn member_group<'tcx>(cx: &Cx<'tcx>, f: &Facts<'tcx>, i: Instance<'tcx>) -> Option<Group<'tcx>> {
+    let tcx = cx.tcx;
+    let d = i.def_id();
+    let (item, self_ty) = if let Some(imp) = tcx.trait_impl_of_assoc(d) {
+        (tcx.associated_item(d).trait_item_def_id()?, tcx.impl_trait_ref(imp).instantiate(tcx, i.args).skip_norm_wip().self_ty())
+    } else if tcx.trait_of_assoc(d).is_some() { (d, i.args.types().next()?) } else { return None };
+    f.into_dyn.contains(&self_ty).then(|| method_group(cx, item, inst_sig(cx, i)))
+}
 
 #[derive(Default)]
 pub struct Facts<'tcx> {
@@ -263,6 +373,15 @@ pub struct Facts<'tcx> {
     /// parameters some call passes something other than a whole local of this kind
     pub untracked_params: FxHashSet<(Instance<'tcx>, usize)>,
     pub escaping_defs: FxHashSet<DefId>,
+    /// the instances made into function pointers, by the pointer's group
+    pub reified: FxHashMap<Group<'tcx>, FxHashSet<Instance<'tcx>>>,
+    /// the groups closures are made into pointers of: such a pointer is a wrapper giving the closure values (cg.rs
+    /// `ClosureFnPointer`), so the closure keeps its form, and the group can't return pointers
+    pub closure_groups: FxHashSet<Group<'tcx>>,
+    /// group parameters some call passes something other than a whole local of this kind
+    pub untracked_gparams: FxHashSet<(Group<'tcx>, usize)>,
+    /// fields of local aggregates with a value from somewhere the flow can't follow
+    pub untracked_fields: FxHashSet<(Instance<'tcx>, Local, rustc_abi::FieldIdx)>,
     /// concrete types made into a `dyn`
     pub into_dyn: FxHashSet<Ty<'tcx>>,
     /// functions whose body was compiled (from MIR)
@@ -272,6 +391,9 @@ impl<'tcx> Facts<'tcx> {
     pub fn merge(&mut self, o: Facts<'tcx>) {
         self.seeds.extend(o.seeds); self.edges.extend(o.edges); self.untracked.extend(o.untracked); self.untracked_params.extend(o.untracked_params);
         self.escaping_defs.extend(o.escaping_defs); self.into_dyn.extend(o.into_dyn); self.seen.extend(o.seen);
+        for (g, is) in o.reified { self.reified.entry(g).or_default().extend(is) }
+        self.closure_groups.extend(o.closure_groups);
+        self.untracked_gparams.extend(o.untracked_gparams); self.untracked_fields.extend(o.untracked_fields);
     }
 }
 
@@ -290,6 +412,8 @@ pub fn scan<'tcx>(cx: &Cx<'tcx>, inst: Instance<'tcx>, body: &Body<'tcx>, d: &De
                 Def::From(m) => f.edges.push((a, Node::Local(inst, *m))),
                 Def::Param(i) => f.edges.push((a, Node::Param(inst, *i))),
                 Def::Call(Some(c)) => f.edges.push((a, Node::Ret(*c))),
+                Def::GCall(g) => f.edges.push((a, Node::GRet(*g))),
+                Def::FieldOf(t, k) => f.edges.push((a, Node::Field(inst, *t, *k))),
                 Def::Call(None) | Def::Other => { f.untracked.insert((inst, *l)); }
             }
         }
@@ -298,6 +422,15 @@ pub fn scan<'tcx>(cx: &Cx<'tcx>, inst: Instance<'tcx>, body: &Body<'tcx>, d: &De
     for (c, i, q) in &d.args {
         match q { Arg::Local(q) => f.edges.push((Node::Param(*c, *i), Node::Local(inst, *q))), Arg::Const => {} Arg::Other => { f.untracked_params.insert((*c, *i)); } }
     }
+    for ((t, k), ds) in &d.fields {
+        let a = Node::Field(inst, *t, *k);
+        for x in ds {
+            match x { FDef::Local(q) => f.edges.push((a, Node::Local(inst, *q))), FDef::Field(u, j) => f.edges.push((a, Node::Field(inst, *u, *j))), FDef::Root => {} FDef::Other => { f.untracked_fields.insert((inst, *t, *k)); } }
+        }
+    }
+    for (g, i, q) in &d.gargs {
+        match q { Arg::Local(q) => f.edges.push((Node::GParam(*g, *i), Node::Local(inst, *q))), Arg::Const => {} Arg::Other => { f.untracked_gparams.insert((*g, *i)); } }
+    }
     // functions that escape: turned into fn pointers or closures, or made into a `dyn`
     for bb in body.basic_blocks.iter() {
         for st in &bb.statements {
@@ -305,7 +438,15 @@ pub fn scan<'tcx>(cx: &Cx<'tcx>, inst: Instance<'tcx>, body: &Body<'tcx>, d: &De
             let Rvalue::Cast(CastKind::PointerCoercion(k, _), o, to) = &a.1 else { continue };
             let from = o.ty(&body.local_decls, tcx);
             match k {
-                PointerCoercion::ReifyFnPointer(_) | PointerCoercion::ClosureFnPointer(_) => if let ty::FnDef(d, _) | ty::Closure(d, _) = from.kind() { f.escaping_defs.insert(*d); },
+                // a function made into a pointer: a member of the pointer type's group (as cg.rs makes the pointer)
+                PointerCoercion::ReifyFnPointer(_) | PointerCoercion::ClosureFnPointer(_) => {
+                    let member = match (from.kind(), fn_ptr_group(cx, *to)) {
+                        (ty::FnDef(d, a), Some(g)) => Instance::resolve_for_fn_ptr(tcx, cx.env, *d, tcx.instantiate_bound_regions_with_erased(*a)).map(|i| (g, i)),
+                        (ty::Closure(_, _), Some(g)) => { f.closure_groups.insert(g); continue }
+                        _ => None,
+                    };
+                    match member { Some((g, i)) => { f.reified.entry(g).or_default().insert(i); } None => if let ty::FnDef(d, _) | ty::Closure(d, _) = from.kind() { f.escaping_defs.insert(*d); } }
+                }
                 PointerCoercion::Unsize => if is_dyn(cx, *to) { if let Some(c) = pointee(from) { f.into_dyn.insert(c); if let ty::FnDef(d, _) | ty::Closure(d, _) = c.kind() { f.escaping_defs.insert(*d); } } },
                 _ => {}
             }
@@ -341,7 +482,7 @@ pub fn iter_ptr_method<'tcx>(cx: &Cx<'tcx>, i: Instance<'tcx>) -> Option<&'stati
         _ => return None,
     };
     let t = i.args.types().next()?;
-    (refval(cx, Ty::new_imm_ref(cx.tcx, cx.tcx.lifetimes.re_erased, t))).then_some(m)
+    (addr_ref(cx, Ty::new_imm_ref(cx.tcx, cx.tcx.lifetimes.re_erased, t))).then_some(m)
 }
 /// Whether an instance is called from places nobody can see, or not as a compiled body: its parameters and return
 /// keep value form
@@ -357,7 +498,8 @@ fn why_escapes<'tcx>(cx: &Cx<'tcx>, f: &Facts<'tcx>, exported: &FxHashSet<DefId>
     // a trait method of a type made into a `dyn` (conservative: every trait of that type, supertraits included)
     let self_ty = if let Some(imp) = tcx.trait_impl_of_assoc(d) { Some(tcx.impl_trait_ref(imp).instantiate(tcx, i.args).skip_norm_wip().self_ty()) }
         else if tcx.trait_of_assoc(d).is_some() { i.args.types().next() } else { None };
-    if self_ty.is_some_and(|s| f.into_dyn.contains(&s)) { Some("a dyn's method") } else { None }
+    // (one in a group, `member_group`, shares the group's form instead)
+    if self_ty.is_some_and(|s| f.into_dyn.contains(&s)) && member_group(cx, f, i).is_none() { Some("a dyn's method") } else { None }
 }
 
 /// The whole program's choice: which locals keep a pointer beside them, and which parameters and return values pass
@@ -367,10 +509,33 @@ pub struct Plan<'tcx> {
     pub side: FxHashMap<Instance<'tcx>, FxHashSet<Local>>,
     pub params: FxHashSet<(Instance<'tcx>, usize)>,
     pub rets: FxHashSet<Instance<'tcx>>,
+    /// group parameters and returns in pointer form: every member's, and every call's through the group
+    pub gparams: FxHashSet<(Group<'tcx>, usize)>,
+    pub grets: FxHashSet<Group<'tcx>>,
+    /// fields of local aggregates that keep a pointer beside the reference they hold
+    pub fields: FxHashMap<Instance<'tcx>, FxHashSet<(Local, rustc_abi::FieldIdx)>>,
 }
 pub fn plan<'tcx>(cx: &Cx<'tcx>, f: &Facts<'tcx>, exported: &FxHashSet<DefId>) -> (Plan<'tcx>, FxHashSet<Node<'tcx>>) {
     let mut next: FxHashMap<Node<'tcx>, Vec<Node<'tcx>>> = FxHashMap::default();
     for (a, b) in &f.edges { next.entry(*a).or_default().push(*b) }
+    // a group's members and the group agree both ways: a member's parameter in pointer form puts the group's in it
+    // (every call through the group passes a pointer), and the group's puts every member's in it
+    let mut members: FxHashMap<Group<'tcx>, FxHashSet<Instance<'tcx>>> = f.reified.clone();
+    for i in &f.seen { if let Some(g) = member_group(cx, f, *i) { members.entry(g).or_default().insert(*i); } }
+    for (g, ms) in &members {
+        for m in ms {
+            let s = inst_sig(cx, *m);
+            for (k, t) in s.inputs().iter().enumerate() {
+                if !refish(cx, *t) { continue }
+                next.entry(Node::Param(*m, k)).or_default().push(Node::GParam(*g, k));
+                next.entry(Node::GParam(*g, k)).or_default().push(Node::Param(*m, k));
+            }
+            if refish(cx, s.output()) {
+                next.entry(Node::Ret(*m)).or_default().push(Node::GRet(*g));
+                next.entry(Node::GRet(*g)).or_default().push(Node::Ret(*m));
+            }
+        }
+    }
     // what the seeds need
     let mut need: FxHashSet<Node<'tcx>> = FxHashSet::default();
     let mut todo: Vec<Node<'tcx>> = f.seeds.iter().map(|(i, l)| Node::Local(*i, *l)).collect();
@@ -382,10 +547,12 @@ pub fn plan<'tcx>(cx: &Cx<'tcx>, f: &Facts<'tcx>, exported: &FxHashSet<DefId>) -
     // and of that, what can have it: every source gives one, every caller passes one, nothing escapes
     loop {
         let bad: Vec<Node<'tcx>> = need.iter().copied().filter(|n| {
-            let local_bad = match n { Node::Local(i, l) => f.untracked.contains(&(*i, *l)), _ => false };
+            let local_bad = match n { Node::Local(i, l) => f.untracked.contains(&(*i, *l)), Node::Field(i, l, k) => f.untracked_fields.contains(&(*i, *l, *k)), _ => false };
             let side_bad = match n {
                 Node::Param(i, k) => escapes(cx, f, exported, *i) || f.untracked_params.contains(&(*i, *k)),
                 Node::Ret(i) => !place_overlay(cx, *i) && escapes(cx, f, exported, *i),
+                Node::GParam(g, k) => f.untracked_gparams.contains(&(*g, *k)) || !(members.contains_key(g) || f.closure_groups.contains(g)),
+                Node::GRet(g) => !members.contains_key(g) || f.closure_groups.contains(g),
                 _ => false,
             };
             local_bad || side_bad || next.get(n).is_some_and(|ns| ns.iter().any(|m| !need.contains(m)))
@@ -395,7 +562,11 @@ pub fn plan<'tcx>(cx: &Cx<'tcx>, f: &Facts<'tcx>, exported: &FxHashSet<DefId>) -
     }
     let mut p = Plan::default();
     for n in &need {
-        match n { Node::Local(i, l) => { p.side.entry(*i).or_default().insert(*l); } Node::Param(i, k) => { p.params.insert((*i, *k)); } Node::Ret(i) => { p.rets.insert(*i); } }
+        match n {
+            Node::Local(i, l) => { p.side.entry(*i).or_default().insert(*l); } Node::Param(i, k) => { p.params.insert((*i, *k)); } Node::Ret(i) => { p.rets.insert(*i); }
+            Node::GParam(g, k) => { p.gparams.insert((*g, *k)); } Node::GRet(g) => { p.grets.insert(*g); }
+            Node::Field(i, l, k) => { p.fields.entry(*i).or_default().insert((*l, *k)); }
+        }
     }
     (p, wanted)
 }
@@ -405,13 +576,19 @@ pub fn report<'tcx>(cx: &Cx<'tcx>, f: &Facts<'tcx>, p: &Plan<'tcx>, wanted: &FxH
     let name = |i: &Instance<'tcx>| format!("{}", i);
     let mut by: std::collections::BTreeMap<String, Vec<String>> = Default::default();
     for n in wanted {
-        let (i, what, ok) = match n {
-            Node::Local(i, l) => (i, format!("_{}", l.as_usize()), p.side.get(i).is_some_and(|s| s.contains(l))),
-            Node::Param(i, k) => (i, format!("param {k}"), p.params.contains(&(*i, *k))),
-            Node::Ret(i) => (i, "return".into(), p.rets.contains(i)),
+        let (fname, what, ok) = match n {
+            Node::Local(i, l) => (name(i), format!("_{}", l.as_usize()), p.side.get(i).is_some_and(|s| s.contains(l))),
+            Node::Param(i, k) => (name(i), format!("param {k}"), p.params.contains(&(*i, *k))),
+            Node::Ret(i) => (name(i), "return".into(), p.rets.contains(i)),
+            Node::GParam(g, k) => (format!("(group {g:?})"), format!("param {k}"), p.gparams.contains(&(*g, *k))),
+            Node::GRet(g) => (format!("(group {g:?})"), "return".into(), p.grets.contains(g)),
+            Node::Field(i, l, k) => (name(i), format!("_{}.{}", l.as_usize(), k.as_usize()), p.fields.get(i).is_some_and(|s| s.contains(&(*l, *k)))),
         };
-        let why = match n { Node::Param(i, k) if !ok => why_escapes(cx, f, exported, *i).or(f.untracked_params.contains(&(*i, *k)).then_some("a caller passes no local")), Node::Ret(i) if !ok && !place_overlay(cx, *i) => why_escapes(cx, f, exported, *i), Node::Local(i, l) if !ok && f.untracked.contains(&(*i, *l)) => Some("from memory or an unknown call"), _ => None };
-        by.entry(name(i)).or_default().push(if ok { what } else { format!("{what} (can't{})", why.map(|w| format!(": {w}")).unwrap_or_default()) });
+        let why = match n { Node::Param(i, k) if !ok => why_escapes(cx, f, exported, *i).or(f.untracked_params.contains(&(*i, *k)).then_some("a caller passes no local")), Node::Ret(i) if !ok && !place_overlay(cx, *i) => why_escapes(cx, f, exported, *i), Node::Local(i, l) if !ok && f.untracked.contains(&(*i, *l)) => Some("from memory or an unknown call"),
+            Node::GParam(g, k) if !ok && f.untracked_gparams.contains(&(*g, *k)) => Some("a caller passes no local"),
+            Node::GParam(g, k) if !ok => f.reified.get(g).and_then(|ms| ms.iter().find_map(|m| why_escapes(cx, f, exported, *m).or(f.untracked_params.contains(&(*m, *k)).then_some("a direct caller passes no local")).map(|w| (m, w)))).map(|(m, w)| &*Box::leak(format!("member {m}: {w}").into_boxed_str())),
+            _ => None };
+        by.entry(fname).or_default().push(if ok { what } else { format!("{what} (can't{})", why.map(|w| format!(": {w}")).unwrap_or_default()) });
     }
     let cant = by.values().flatten().filter(|s| s.ends_with("(can't)")).count();
     eprintln!("references to plain values with a pointer: {} of {} functions, {} seeds, {} pointer-form parameters, {} returns, {} can't", by.len(), f.seen.len(), f.seeds.len(), p.params.len(), p.rets.len(), cant);

@@ -1,6 +1,6 @@
-// loud: reference to a plain value is not supported
-// A reference whose address is needed, through a `dyn` method: the vtable's callers aren't known, so the method keeps
-// value form, and the address is refused loudly, as before (docs/REFERENCES.md).
+// A reference whose address is needed, through a `dyn` method: every implementation of the method for a type made
+// into a `dyn` shares one form, so the reference keeps its pointer (docs/ADDRESSES.md step 5; before, docs/REFERENCES.md
+// left this refused loudly).
 trait Locate { fn offset_in(&self, base: &[u32], r: &u32) -> isize; }
 struct ByAddress;
 impl Locate for ByAddress {

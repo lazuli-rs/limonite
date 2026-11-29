@@ -118,7 +118,12 @@ impl<'tcx> Cx<'tcx> {
         if matches!(self.kind(t), Kind::Struct | Kind::EnumClass) { self.class(t); let mut cl = self.classes.borrow_mut(); f(cl.get_mut(&t).unwrap()) }
     }
     /// An address operation's arguments: the pointers, then the pointee's size when it is worth telling (rep.rs `addr_size`)
-    pub fn addr_args(&self, mut a: Vec<E>, pointee: Ty<'tcx>) -> Vec<E> { if let Some(n) = self.addr_size(pointee) { a.push(num(n)) } a }
+    /// and whether the pointee is an object that is itself an array's element when it is one (a struct, not a Box or a
+    /// reference to one: rt.js `slotOf`)
+    pub fn addr_args(&self, mut a: Vec<E>, pointee: Ty<'tcx>) -> Vec<E> {
+        if let Some(n) = self.addr_size(pointee) { a.push(num(n)); if self.ind(pointee) && !self.is_slot(pointee) { a.push(num(1)) } }
+        a
+    }
     pub fn make_variant(&self, t: Ty<'tcx>, v: VariantIdx, a: Vec<E>) -> E {
         let c = self.class(t);
         { let mut cl = self.classes.borrow_mut(); let vs = &mut cl.get_mut(&t).unwrap().variants; if !vs.contains(&v) { vs.push(v) } }
@@ -400,7 +405,7 @@ thread_local! { static CAST_RO: std::cell::Cell<bool> = const { std::cell::Cell:
 struct RoGuard(bool);
 impl RoGuard { fn set(v: bool) -> RoGuard { RoGuard(CAST_RO.with(|c| c.replace(v))) } }
 impl Drop for RoGuard { fn drop(&mut self) { CAST_RO.with(|c| c.set(self.0)) } }
-pub struct F<'a, 'tcx> { pub cx: &'a Cx<'tcx>, pub body: Body<'tcx>, pub loc: Vec<Option<V>>, pub split: FxHashMap<Local, (V, V)>, pub f: Func, pub cur: Vec<S>, bare: FxHashSet<Local>, caller: Option<V>, discr_of: FxHashMap<Local, Ty<'tcx>>, at: Location, dead_after: FxHashSet<(Location, Local)>, /** the Promise of the last `()`-returning JS async call */ pub promise: Option<V>, /** references to plain values chosen to keep a pointer (refaddr.rs) */ side_set: FxHashSet<Local>, /** this function's parameters that receive a pointer, and whether it returns one, instead of the value (refaddr.rs plan) */ ptr_params: FxHashSet<usize>, ptr_ret: bool, /** references to plain values (kept as the value) whose address is taken: a variable with their pointer */ addr_of: FxHashMap<Local, V>, /** tuples built once from their elements, for `rust-call` arguments (refaddr.rs `Defs::tuples`) */ tuples: FxHashMap<Local, Vec<crate::refaddr::Src>> }
+pub struct F<'a, 'tcx> { pub cx: &'a Cx<'tcx>, pub body: Body<'tcx>, pub loc: Vec<Option<V>>, pub split: FxHashMap<Local, (V, V)>, pub f: Func, pub cur: Vec<S>, bare: FxHashSet<Local>, caller: Option<V>, discr_of: FxHashMap<Local, Ty<'tcx>>, at: Location, dead_after: FxHashSet<(Location, Local)>, /** the Promise of the last `()`-returning JS async call */ pub promise: Option<V>, /** references to plain values chosen to keep a pointer (refaddr.rs) */ side_set: FxHashSet<Local>, /** this function's parameters that receive a pointer, and whether it returns one, instead of the value (refaddr.rs plan) */ ptr_params: FxHashSet<usize>, ptr_ret: bool, /** references to plain values (kept as the value) whose address is taken: a variable with their pointer */ addr_of: FxHashMap<Local, V>, /** tuples built once from their elements, for `rust-call` arguments (refaddr.rs `Defs::tuples`) */ tuples: FxHashMap<Local, Vec<crate::refaddr::Src>>, /** fields of local aggregates whose reference keeps a pointer (refaddr.rs `Node::Field`), and a variable with it */ field_set: FxHashSet<(Local, FieldIdx)>, field_side: FxHashMap<(Local, FieldIdx), V> }
 #[derive(Clone, Debug)]
 pub struct Pl<'tcx> { pub e: E, pub ty: Ty<'tcx>, pub variant: Option<VariantIdx> }
 
@@ -602,6 +607,8 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                 (Kind::RefVal(_), Kind::RefVal(_)) => src.e,
                 (Kind::RefVal(_), _) => match self.addr_of.get(&p.local) { Some(&side) if rest.is_empty() => E::Var(side), _ => E::New("Copied".into(), vec![src.e]) },
                 (_, Kind::RefVal(_)) => pl.e,
+                // a reference to an object that keeps its pointer beside it (refaddr.rs `refobj`), made a raw pointer
+                (Kind::Ref(_), Kind::Raw(i)) if rest.is_empty() && self.addr_of.contains_key(&p.local) => { cx.flag_raw(*i); E::Var(self.addr_of[&p.local]) }
                 (_, Kind::Ref(i)) => if cx.ind(*i) && !cx.is_slot(*i) { pl.e } else { src.e },
                 (_, Kind::Raw(i)) => { cx.flag_raw(*i); src.e }
                 (a, k) => return Err(format!("reborrow {a:?} as {k:?}")),
@@ -1173,7 +1180,7 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                 let from = self.op_ty(o);
                 let (fk, tk) = (self.k(from), self.k(*to));
                 // a reference kept as its value, made a raw pointer: the pointer kept beside it
-                if let (Kind::RefVal(a), Kind::Raw(c), Operand::Copy(pl) | Operand::Move(pl)) = (&fk, &tk, o) {
+                if let (Kind::RefVal(a) | Kind::Ref(a), Kind::Raw(c), Operand::Copy(pl) | Operand::Move(pl)) = (&fk, &tk, o) {
                     if let (true, Some(&side)) = (pl.projection.is_empty(), self.addr_of.get(&pl.local)) {
                         return Ok(if cx.peel(*a) == cx.peel(*c) { E::Var(side) } else { self.ptr_cast(E::Var(side), *a, *c) });
                     }
@@ -1215,7 +1222,20 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                         }
                         PointerCoercion::ClosureFnPointer(_) => {
                             let ty::Closure(d, a) = from.kind() else { return Err("closure pointer".into()) };
-                            glob(&cx.fn_name(Instance::resolve_closure(cx.tcx, *d, *a, ty::ClosureKind::FnOnce)))
+                            let f = glob(&cx.fn_name(Instance::resolve_closure(cx.tcx, *d, *a, ty::ClosureKind::FnOnce)));
+                            // calls through the pointer's group pass some references as their pointers (refaddr.rs
+                            // `Group`): a wrapper gives the closure their values
+                            let (takes, _) = self.group_forms(crate::refaddr::fn_ptr_group(cx, *to));
+                            if takes.is_empty() { f } else {
+                                let sig = cx.tcx.instantiate_bound_regions_with_erased(to.fn_sig(cx.tcx));
+                                let mut ps = vec![]; let mut es = vec![];
+                                for (k, t) in sig.inputs().iter().enumerate() {
+                                    if cx.void(*t) { continue }
+                                    let v = self.tmp(); ps.push(v);
+                                    es.push(if takes.contains(&k) { ref_value(cx, call("$refPtr", vec![E::Var(v), E::Bool(crate::refaddr::opt_ref(cx, *t))]), *t) } else { E::Var(v) });
+                                }
+                                E::Arrow(ps, vec![], Some(b(E::Call(b(f), es))))
+                            }
                         }
                         PointerCoercion::Unsize => self.unsize(e, from, *to)?,
                         PointerCoercion::ArrayToPointer => call("$arrPtr", vec![e]),
@@ -1242,6 +1262,11 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                         // `&*m`: m's
                         Rvalue::Ref(_, _, q) if q.projection.len() == 1 && matches!(q.projection[0], ProjectionElem::Deref) && from(q.local).is_some() => from(q.local),
                         Rvalue::Ref(_, _, q) => { let inner = dt.builtin_deref(true).ok_or("a reference's pointee")?; Some(self.address(q, Ty::new_imm_ptr(self.cx.tcx, inner))?) }
+                        // a field of a local aggregate that keeps its reference's pointer: that field's
+                        Rvalue::Use(Operand::Copy(q) | Operand::Move(q), _) if matches!(q.projection.as_slice(), [ProjectionElem::Field(..)]) && self.field_side.contains_key(&(q.local, match q.projection[0] { ProjectionElem::Field(k, _) => k, _ => unreachable!() })) => {
+                            let ProjectionElem::Field(k, _) = q.projection[0] else { unreachable!() };
+                            Some(E::Var(self.field_side[&(q.local, k)]))
+                        }
                         // a copy, or an Option's payload: that local's; `const None`: none
                         Rvalue::Use(Operand::Copy(q) | Operand::Move(q), _) => from(q.local),
                         Rvalue::Use(Operand::Constant(c), _) if crate::refaddr::opt_ref(self.cx, dt) && crate::refaddr::is_null_const(self.cx, c) => Some(E::Null),
@@ -1255,6 +1280,8 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                     let ptr = ptr.ok_or("a reference's pointer: none here (refaddr)")?;
                     self.cur.push(S::Assign(E::Var(side), ptr));
                 }
+                // a local aggregate whose fields keep their references' pointers (refaddr.rs `agg_assign`): theirs
+                if !self.field_side.is_empty() { self.field_ptrs(p, r)? }
                 let v = self.rvalue(r, dt)?;
                 self.store(p, v)
             }
@@ -1342,6 +1369,8 @@ impl<'a, 'tcx> F<'a, 'tcx> {
     /// The pointer to a constant reference's place: one cell per constant, made once (refaddr.rs, `Def::Root`)
     fn const_ptr(&mut self, o: &Operand<'tcx>) -> R<E> {
         let v = self.op(o)?;
+        // (a constant reference to an object: the object, which is its own pointer)
+        if crate::refaddr::refobj(self.cx, self.op_ty(o)) { return Ok(v) }
         Ok(glob(&self.cx.hoist(&format!("refconst {v:?}"), "REFC", E::New("Cell".into(), vec![v]))))
     }
     fn do_call(&mut self, func: &Operand<'tcx>, args: &[rustc_span::Spanned<Operand<'tcx>>], dest: &Place<'tcx>, si: SourceInfo) -> R<()> {
@@ -1359,8 +1388,12 @@ impl<'a, 'tcx> F<'a, 'tcx> {
         };
         let Some(mut inst) = inst else {
             let f = self.op(func)?;
-            let a = self.call_args(args, abi)?.into_iter().filter(|(_, t)| !cx.void(*t)).map(|x| x.0).collect();
-            return self.store(dest, E::Call(b(f), a));
+            let mut a = self.call_args(args, abi)?;
+            // a call through a function pointer whose group takes pointers (refaddr.rs `Group`)
+            let (takes, ret) = self.group_forms(crate::refaddr::fn_ptr_group(cx, ft));
+            self.ptr_args(&mut a, func, args, &takes)?;
+            let a = a.into_iter().filter(|(_, t)| !cx.void(*t)).map(|x| x.0).collect();
+            return if ret { self.ptr_result(E::Call(b(f), a), dest, dt) } else { self.store(dest, E::Call(b(f), a)) };
         };
         match inst.def {
             InstanceKind::Intrinsic(d) => {
@@ -1377,7 +1410,9 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             }
             InstanceKind::LlvmIntrinsic(_) => return Err("LLVM intrinsic".into()),
             InstanceKind::Virtual(d, _) => {
-                let a = self.call_args(args, abi)?;
+                let mut a = self.call_args(args, abi)?;
+                let (takes, ret) = self.group_forms(crate::refaddr::virtual_group(cx, inst));
+                self.ptr_args(&mut a, func, args, &takes)?;
                 let m = cx.method(d);
                 let mut it = a.into_iter();
                 let recv = it.next().unwrap();
@@ -1391,7 +1426,8 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                 let recv_e = match recv.0 { e @ (E::Var(_) | E::Mem(..)) => e, e => { let v = self.tmp(); self.cur.push(S::Assign(E::Var(v), e)); E::Var(v) } };
                 let mut args: Vec<E> = vec![mem(recv_e.clone(), "p")];
                 args.extend(it.filter(|(_, t)| !cx.void(*t)).map(|x| x.0));
-                return self.store(dest, E::Call(b(E::Mem(b(mem(recv_e, "vt")), m)), args));
+                let c = E::Call(b(E::Mem(b(mem(recv_e, "vt")), m)), args);
+                return if ret { self.ptr_result(c, dest, dt) } else { self.store(dest, c) };
             }
             InstanceKind::Shim(ShimKind::DropGlue(_, None)) => return Ok(()),
             InstanceKind::Shim(ShimKind::DropGlue(_, Some(t))) if !cx.drop_matters(t) => return Ok(()),
@@ -1435,17 +1471,8 @@ impl<'a, 'tcx> F<'a, 'tcx> {
         // a callee that takes some reference to a plain value as its pointer (refaddr.rs plan): the argument's pointer
         let plan = cx.ref_plan.clone();
         if let Some(p) = &plan {
-            // (numbered as the callee's parameters: a `rust-call` call's tuple untupled, refaddr.rs `flat_args`)
-            let flat = crate::refaddr::flat_args(cx, &self.body, &self.tuples, func, args);
-            for (i, (_, x)) in flat.into_iter().enumerate() {
-                if !p.params.contains(&(inst, i)) { continue }
-                a[i].0 = match x {
-                    crate::refaddr::Src::Local(q) => E::Var(*self.addr_of.get(&q).ok_or("a pointer-form argument without its pointer (refaddr)")?),
-                    // (a constant: in place, or as the tuple's element)
-                    crate::refaddr::Src::Const => match &args.get(i).map(|x| &x.node) { Some(o @ Operand::Constant(_)) => self.const_ptr(o)?, _ => return Err("a pointer-form argument that is a constant in a tuple (refaddr)".into()) },
-                    crate::refaddr::Src::Other => return Err("a pointer-form argument that is not a local (refaddr)".into()),
-                };
-            }
+            let takes: FxHashSet<usize> = p.params.iter().filter(|x| x.0 == inst).map(|x| x.1).collect();
+            self.ptr_args(&mut a, func, args, &takes)?;
         }
         let ret_ptr = plan.as_ref().is_some_and(|p| p.rets.contains(&inst));
         let mut es: Vec<E> = a.into_iter().filter(|(_, t)| !cx.void(*t)).map(|x| x.0).collect();
@@ -1479,13 +1506,62 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             let v = self.tmp(); self.cur.push(S::Assign(E::Var(v), E::Call(b(f), es))); self.promise = Some(v); return Ok(())
         }
         // a callee that returns a reference to a plain value as its pointer: the pointer beside the result, its value
-        if ret_ptr {
-            let t = self.tmp();
-            self.cur.push(S::Assign(E::Var(t), E::Call(b(f), es)));
-            if let (true, Some(&side)) = (dest.projection.is_empty(), self.addr_of.get(&dest.local)) { self.cur.push(S::Assign(E::Var(side), E::Var(t))) }
-            return self.store(dest, ref_value(cx, E::Var(t), dt));
-        }
+        if ret_ptr { return self.ptr_result(E::Call(b(f), es), dest, dt) }
         self.store(dest, E::Call(b(f), es))
+    }
+
+    /// The pointers beside a local aggregate's fields, for an assignment to it or to one of them
+    fn field_ptrs(&mut self, p: &Place<'tcx>, r: &Rvalue<'tcx>) -> R<()> {
+        let sides: Vec<(FieldIdx, V)> = self.field_side.iter().filter(|((l, _), _)| *l == p.local).map(|((_, k), v)| (*k, *v)).collect();
+        if sides.is_empty() { return Ok(()) }
+        let of = |me: &mut Self, o: &Operand<'tcx>| -> R<E> {
+            match o {
+                Operand::Copy(q) | Operand::Move(q) if q.projection.is_empty() => Ok(E::Var(*me.addr_of.get(&q.local).ok_or("a field's pointer: its local has none (refaddr)")?)),
+                o @ Operand::Constant(_) => me.const_ptr(o),
+                _ => Err("a field's pointer: not a local (refaddr)".into()),
+            }
+        };
+        match (p.projection.as_slice(), r) {
+            ([], Rvalue::Aggregate(_, ops)) => for (k, v) in sides { let e = of(self, &ops[k])?; self.cur.push(S::Assign(E::Var(v), e)) },
+            ([], Rvalue::Use(Operand::Copy(q) | Operand::Move(q), _)) if q.projection.is_empty() => for (k, v) in sides {
+                let src = *self.field_side.get(&(q.local, k)).ok_or("a field's pointer: the copied aggregate has none (refaddr)")?;
+                self.cur.push(S::Assign(E::Var(v), E::Var(src)))
+            },
+            ([ProjectionElem::Field(k, _)], Rvalue::Use(o, _)) => if let Some((_, v)) = sides.iter().find(|(j, _)| j == k) { let e = of(self, o)?; self.cur.push(S::Assign(E::Var(*v), e)) },
+            ([ProjectionElem::Field(..)], _) => {}
+            _ => return Err("a field's pointer: an assignment that gives none (refaddr)".into()),
+        }
+        Ok(())
+    }
+    /// A group's forms in the plan (refaddr.rs `Group`): the parameters it takes as pointers, and whether it returns one
+    fn group_forms(&self, g: Option<crate::refaddr::Group<'tcx>>) -> (FxHashSet<usize>, bool) {
+        match (&self.cx.ref_plan, g) {
+            (Some(p), Some(g)) => (p.gparams.iter().filter(|x| x.0 == g).map(|x| x.1).collect(), p.grets.contains(&g)),
+            _ => (Default::default(), false),
+        }
+    }
+    /// The arguments a callee takes as their pointers (refaddr.rs plan): each one's pointer, numbered as the callee's
+    /// parameters (a `rust-call` call's tuple untupled, refaddr.rs `flat_args`)
+    fn ptr_args(&mut self, a: &mut [(E, Ty<'tcx>)], func: &Operand<'tcx>, args: &[rustc_span::Spanned<Operand<'tcx>>], takes: &FxHashSet<usize>) -> R<()> {
+        if takes.is_empty() { return Ok(()) }
+        let flat = crate::refaddr::flat_args(self.cx, &self.body, &self.tuples, func, args);
+        for (i, (_, x)) in flat.into_iter().enumerate() {
+            if !takes.contains(&i) { continue }
+            a[i].0 = match x {
+                crate::refaddr::Src::Local(q) => E::Var(*self.addr_of.get(&q).ok_or("a pointer-form argument without its pointer (refaddr)")?),
+                // (a constant: in place, or as the tuple's element)
+                crate::refaddr::Src::Const => match &args.get(i).map(|x| &x.node) { Some(o @ Operand::Constant(_)) => self.const_ptr(o)?, _ => return Err("a pointer-form argument that is a constant in a tuple (refaddr)".into()) },
+                crate::refaddr::Src::Other => return Err("a pointer-form argument that is not a local (refaddr)".into()),
+            };
+        }
+        Ok(())
+    }
+    /// A call whose callee returns its pointer: the pointer beside the destination, and the value
+    fn ptr_result(&mut self, c: E, dest: &Place<'tcx>, dt: Ty<'tcx>) -> R<()> {
+        let t = self.tmp();
+        self.cur.push(S::Assign(E::Var(t), c));
+        if let (true, Some(&side)) = (dest.projection.is_empty(), self.addr_of.get(&dest.local)) { self.cur.push(S::Assign(E::Var(side), E::Var(t))) }
+        self.store(dest, ref_value(self.cx, E::Var(t), dt))
     }
 
     fn assert_msg(&mut self, m: &AssertMessage<'tcx>, si: SourceInfo) -> R<E> {
@@ -1597,7 +1673,8 @@ pub fn function<'tcx>(cx: &Cx<'tcx>, inst: Instance<'tcx>, name: &str) -> R<Out>
         for (i, bl) in body.basic_blocks.iter_enumerated() { eprintln!("{i:?}:"); for st in &bl.statements { eprintln!("    {st:?}") } eprintln!("    {:?}", bl.terminator().kind) }
     }
     let tuples = std::mem::take(&mut rdefs.tuples);
-    let mut f = F { cx, body, side_set, ptr_params, ptr_ret, tuples, loc: vec![None; nl], split: Default::default(), bare: Default::default(), caller: None, discr_of: Default::default(), at: Location::START, dead_after: Default::default(), promise: None, cur: vec![], addr_of: Default::default(),
+    let field_set = cx.ref_plan.as_ref().and_then(|p| p.fields.get(&inst).cloned()).unwrap_or_default();
+    let mut f = F { cx, body, side_set, ptr_params, ptr_ret, tuples, field_set, field_side: Default::default(), loc: vec![None; nl], split: Default::default(), bare: Default::default(), caller: None, discr_of: Default::default(), at: Location::START, dead_after: Default::default(), promise: None, cur: vec![], addr_of: Default::default(),
         f: Func { big_fields: Default::default(), tags: Default::default(), fields: Default::default(), name: name.into(), params: vec![], vars: vec![], blocks: vec![], comment: String::new(), is_async: matches!(inst.def, InstanceKind::Item(d) if tcx.codegen_fn_attrs(d).link_section.is_some_and(|s| s.as_str() == "js:async")) } };
     for l in 0..nl { let l = Local::from_usize(l); f.f.vars.push(VarInfo::default()); let t = f.ty(l); if let Kind::Unsupported(m) = cx.kind(t) { if cx.sized(t) { return Err(m) } } if !(cx.sized(t) && cx.void(t)) { f.loc[l.as_usize()] = Some(l.as_usize()) } if let Kind::Big(n, sg) = f.k(t) { f.f.vars[l.as_usize()].big = if sg { -(n as i16) } else { n as i16 } } if matches!(cx.kind(t), Kind::Slice(_)) { f.f.vars[l.as_usize()].slice = true } }
     // names from debug info
@@ -1634,9 +1711,10 @@ pub fn function<'tcx>(cx: &Cx<'tcx>, inst: Instance<'tcx>, name: &str) -> R<Out>
         if let Some(v) = f.loc[l.as_usize()] {
             // a reference to a plain value passed as its pointer (refaddr.rs plan): the pointer beside it, and its value
             if f.ptr_params.contains(&(l.as_usize() - 1)) {
-                let side = *f.addr_of.get(&l).ok_or("a pointer-form parameter without its pointer (refaddr)")?;
                 let p = f.tmp(); f.f.vars[p].name = f.f.vars[v].name.clone().map(|n| format!("{n}_p")); f.f.params.push(p);
                 let opt = crate::refaddr::opt_ref(cx, f.ty(l));
+                // (a parameter in pointer form only because its group's is, refaddr.rs `Group`, keeps no pointer: its value)
+                let side = match f.addr_of.get(&l) { Some(&side) => side, None => p };
                 entry.push(S::Assign(E::Var(side), call("$refPtr", vec![E::Var(p), E::Bool(opt)])));
                 let val = ref_value(cx, E::Var(side), f.ty(l));
                 entry.push(S::Assign(if f.f.vars[v].cell { mem(E::Var(v), "$v") } else { E::Var(v) }, val));
@@ -1792,6 +1870,7 @@ fn analyze<'tcx>(f: &mut F<'_, 'tcx>) {
     for l in pair_ok { if !bad.contains(&l) && l.as_usize() != 0 { let (x, y) = (f.tmp(), f.tmp()); f.split.insert(l, (x, y)); } }
     for (l, ok) in raw { if ok && l.as_usize() > body.arg_count { f.bare.insert(l); } }
     for l in sided { if f.loc[l.as_usize()].is_some() { let v = f.tmp(); f.addr_of.insert(l, v); } }
+    for k in f.field_set.clone() { let v = f.tmp(); f.field_side.insert(k, v); }
     let _ = cx;
 }
 /// The pointer to a place a shim gave as a reference's value (`s.b[i]`; for `get`, `i < len ? s.b[i] : null`)
@@ -1809,7 +1888,9 @@ fn ref_value<'tcx>(cx: &Cx<'tcx>, p: E, t: Ty<'tcx>) -> E {
     match cx.kind(t) {
         Kind::EnumOpt { .. } => E::Cond(b(bin("===", p.clone(), E::Null)), b(E::Null), b(mem(p, "$v"))),
         // (an Option whose value may itself be null, `Option<&Option<u32>>`: a class, `None` and `Some` of the value)
-        Kind::EnumClass => E::Cond(b(bin("===", p.clone(), E::Null)), b(cx.make_variant(t, VariantIdx::from_usize(0), vec![])), b(cx.make_variant(t, VariantIdx::from_usize(1), vec![mem(p, "$v")]))),
+        Kind::EnumClass => { let inner = t.walk().nth(1).and_then(|g| g.as_type()).unwrap_or(t); E::Cond(b(bin("===", p.clone(), E::Null)), b(cx.make_variant(t, VariantIdx::from_usize(0), vec![])), b(cx.make_variant(t, VariantIdx::from_usize(1), vec![ref_value(cx, p, inner)]))) }
+        // (a reference to an array: an array is its own pointer, rt.js `$arr`)
+        Kind::Ref(i) if matches!(cx.kind(cx.peel(i)), Kind::Arr(..)) => call("$arr", vec![p]),
         _ => mem(p, "$v"),
     }
 }

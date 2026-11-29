@@ -325,8 +325,8 @@ pub fn simp(e: &mut E) {
             (">>>", x, E::Num(z)) if *z == 0.0 && is_u32(x) => Some(x.clone()),
             ("|", x, E::Num(z)) if *z == 0.0 && is_i32(x) => Some(x.clone()),
             // the low bits of an address (alignment): from the pointer's offset, without placing its object
-            ("&", E::Call(g, a), E::Num(k)) if (**g == glob("$addrOf") || **g == glob("$exposeAddr")) && (1..=2).contains(&a.len()) && *k >= 0.0 && *k < 16.0 && k.fract() == 0.0 => Some(bin("&", call("$addrLow", a.clone()), num(*k))),
-            ("%", E::Call(g, a), E::Num(k)) if (**g == glob("$addrOf") || **g == glob("$exposeAddr")) && (1..=2).contains(&a.len()) && [1.0, 2.0, 4.0, 8.0, 16.0].contains(k) => Some(bin("&", call("$addrLow", a.clone()), num(*k - 1.0))),
+            ("&", E::Call(g, a), E::Num(k)) if (**g == glob("$addrOf") || **g == glob("$exposeAddr")) && (1..=3).contains(&a.len()) && *k >= 0.0 && *k < 16.0 && k.fract() == 0.0 => Some(bin("&", call("$addrLow", a.clone()), num(*k))),
+            ("%", E::Call(g, a), E::Num(k)) if (**g == glob("$addrOf") || **g == glob("$exposeAddr")) && (1..=3).contains(&a.len()) && [1.0, 2.0, 4.0, 8.0, 16.0].contains(k) => Some(bin("&", call("$addrLow", a.clone()), num(*k - 1.0))),
             _ => None,
         },
         E::Call(f, a) => match (&**f, a.as_slice()) {

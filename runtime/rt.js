@@ -33,9 +33,9 @@ export class Addr {
 // wrong (slab's `key_of` of a `&()`). Core's own `ptr.addr()` still gets the made-up number: NonNull::new uses it.
 export class ZstAddr extends Addr {}
 // `ptr as usize`
-export function $exposeAddr(p, size) {
+export function $exposeAddr(p, size, inline) {
   if (p instanceof ZstAddr) throw new Error("the address of a reference to a zero-sized value is not known in the JS output (the value is not stored anywhere), so it cannot be used as a number");
-  return $addrOf(p, size);
+  return $addrOf(p, size, inline);
 }
 // Raw memory: bytes, plus a map for values that have no byte form (objects and pointers).
 class Block {
@@ -302,10 +302,10 @@ function knownAddr(p) {
   return undefined;
 }
 // `<` on pointers compares addresses, for any two pointers (offset_from needs one allocation; ordering does not)
-export const $pcmp = (a, c, size) => {
+export const $pcmp = (a, c, size, inline) => {
   if ($peq(a, c)) return 0;
   if (a instanceof Elem && c instanceof Elem && a.b === c.b) return a.o - c.o;
-  const x = $addrOf(a, size), y = $addrOf(c, size);
+  const x = $addrOf(a, size, inline), y = $addrOf(c, size, inline);
   return x < y ? -1 : x > y ? 1 : 0;
 };
 export const $feq = (a, c) => a instanceof Slice ? a.b === c.b && a.o === c.o && a.len === c.len : $peq(a.p, c.p) && a.vt === c.vt;
@@ -321,6 +321,10 @@ const addrs = new WeakMap();
 // for without one, the stride is 16 until a size is known. A size that disagrees with what was used before, or comes
 // after addresses were given at 16, stops the program: two strides would give one element two addresses.
 const strides = new WeakMap(), at16 = new WeakSet();
+// objects that are an array's elements, at the slot address last computed for them: a bare reference to one (the
+// object itself) gives that address, so it agrees with the element's pointer. Moved to another slot, the object gets
+// that slot's address when it is next asked for there, as natively a moved value is somewhere else.
+const slotOf = new WeakMap();
 function strideOf(b, size) {
   const s = strides.get(b);
   if (s !== undefined) {
@@ -403,7 +407,7 @@ export function $addrLow(p, size) {
   if (p instanceof BlkPtr) return p.o & 15;
   return $addrOf(p) & 15;
 }
-export function $addrOf(p, size) {
+export function $addrOf(p, size, inline) {
   if (p === null) return 0;
   if (p instanceof Copied) throw new Error("taking the address of a reference to a plain value is not supported");
   if (p instanceof Addr) return p.a;
@@ -415,12 +419,15 @@ export function $addrOf(p, size) {
     if (ArrayBuffer.isView(p.b)) return place(p.b.buffer, p.b.buffer.byteLength) + p.b.byteOffset + p.o * p.b.BYTES_PER_ELEMENT;
     const w = viewOf.get(p.b);
     if (w !== undefined) return place(w.k.buf, w.k.buf.byteLength) + w.o + p.o * w.size;
-    const s = strideOf(p.b, size);
-    return place(p.b, arraySpan(p.b, s)) + p.o * s;
+    const s = strideOf(p.b, size), a = place(p.b, arraySpan(p.b, s)) + p.o * s;
+    // an object that is the element itself (`inline`: the pointee is a struct, not a Box or reference to one) is at
+    // its slot, so the object reached bare (`&v[i]`, kept as the object) gives the same address from now on
+    if (inline) { const v = p.b[p.o]; if (typeof v === "object" && v !== null) slotOf.set(v, a); }
+    return a;
   }
   if (p instanceof FieldRef) { let h = 0; for (const c of p.k) h = (h * 31 + c.charCodeAt(0)) & 255; return place(p.o, 16) + 4 + h * 4; }
   if (typeof p === "function") { const a = place(p, 16); fnAt.set(a, p); return a; }
-  return place(p, 2048);
+  return slotOf.get(p) ?? place(p, 2048);
 }
 // functions by the address they were given, so that one kept as an integer can be called again
 const fnAt = new Map();
@@ -802,7 +809,7 @@ export function $dynInner(d) {
 }
 // a parameter passed as the pointer to a reference to a plain value (compiler/src/refaddr.rs): checked, while that is
 // new, to be one (a pointer has `$v`; an Option's may be null)
-export function $refPtr(p, opt) { if ((p === null && opt) || (p !== null && typeof p === "object" && "$v" in p)) return p; throw new Error("refaddr: a value where a pointer was expected"); }
+export function $refPtr(p, opt) { if ((p === null && opt) || (p !== null && typeof p === "object" && ("$v" in p || Array.isArray(p) || ArrayBuffer.isView(p)))) return p; throw new Error("refaddr: a value where a pointer was expected"); }
 export function $container(p, d, size, from) {
   if (p instanceof ZstIn) return p.o;
   if (p === null || p instanceof Addr) return p;
