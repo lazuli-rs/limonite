@@ -33,12 +33,13 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
 
 ## Size and speed
 
-* **Smaller output.** `docs/agents/COMPILER-SIZE.md` is the brief and `COMPILER-SIZE.log.md` the rounds so far: the
-  Lazuli counter is 36.7 KB brotli where Solid's own is 12.3 KB. Round 1 (enums as plain JS values) saved 0.4%, round 2
-  (structured control flow: `&&`/`||` from chained tests, 449 labelled blocks down to 79) 2.7%. Next, by expected size:
-  panic sites (58, 6.8 KB), temporaries copied into named variables (about 100 in the counter), port's JS handles as
-  values the backend can trust to be non-null objects (then `Option<Array|Map|..>` and Lazuli's `Disposal` become plain
-  values too: a change to port's types, so Lazuli's), rt.js, capture-free closures.
+* **Smaller output: rounds stopped** (decided 2026-11-29). Three rounds of the backend's lowering
+  (`docs/agents/COMPILER-SIZE.log.md`) gave 0.4%, 2.7% and 0.3% (plus 2% behind `-Zlocation-detail`); the Lazuli
+  counter is 39.6 KB brotli where Solid's is 12.3 KB. The gap is in what the Rust program asks for (RefCell flags,
+  clones, Option tags, UTF-8 strings, bounds checks, panic sites, std's formatting), not in how it is lowered. Next
+  size work is global, from a corpus of ports (JS original, Rust port, Limonite's output): which of that machinery a
+  JS program never needed, and whether the compiler can prove it away or the port should say it differently (a
+  macro layer or DSL). It waits for Lazuli to have more ports.
 * **TypeIds shared only program-wide:** a program that never writes a TypeId in place (no `&mut`/`*mut` to one in
   any function: rep.rs `type_id_writes`) shares one array per type, which made Lazuli's store writes 20% faster; one
   that does (a `HashMap<TypeId, _>`, `mem::swap` of TypeIds) copies them all. Knowing it per place instead, with the
