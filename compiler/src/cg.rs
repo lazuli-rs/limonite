@@ -677,7 +677,7 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             let src = self.place_n(p.local, rest)?;
             let direct = !cx.ind(pl.ty);
             if !direct && !src.ty.is_box() && !(rest.is_empty() && self.bare.contains(&p.local) && is_move) && !is_move {
-                return Ok(if let Kind::Raw(_) = cx.kind(src.ty) { if rest.is_empty() && self.bare.contains(&p.local) { cx.clone_e(pl.ty, src.e) } else { cx.flag_raw(pl.ty); call("$read", vec![src.e]) } } else { cx.clone_e(pl.ty, pl.e) });
+                return Ok(if let Kind::Raw(_) = cx.kind(src.ty) { if rest.is_empty() && self.bare.contains(&p.local) { cx.clone_e(pl.ty, src.e) } else { cx.flag_raw(pl.ty); cx.clone_e(pl.ty, call("$readRaw", vec![src.e])) } } else { cx.clone_e(pl.ty, pl.e) });
             }
         }
         Ok(pl.e)
@@ -1067,7 +1067,9 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             (ty::Array(el, n), ty::Slice(_)) => {
                 let n = n.try_to_target_usize(cx.tcx).unwrap_or(0);
                 let _ = el;
-                Ok(E::New("Slice".into(), vec![if matches!(cx.kind(from), Kind::Raw(_)) { deref(e) } else { e }, num(0), num(n as u32)]))
+                // (a raw pointer to an array is the array itself (`&raw const (*leaf).keys`, std's BTreeMap), a window into a
+                // flattened one, or a pointer object: rt.js `$arrSlice` takes each as `$arrPtr` does)
+                Ok(if matches!(cx.kind(from), Kind::Raw(_)) { call("$arrSlice", vec![e, num(n as u32)]) } else { E::New("Slice".into(), vec![e, num(0), num(n as u32)]) })
             }
             // (an upcast keeps the vtable, which has every supertrait's methods; to `dyn Fn`/`dyn FnMut` from another
             // trait, the function calling its slot)

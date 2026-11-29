@@ -8,7 +8,7 @@ use rustc_middle::ty::{self, Instance, Ty};
 pub fn load<'tcx>(f: &F<'_, 'tcx>, p: E, t: Ty<'tcx>) -> E {
     let cx = f.cx;
     if cx.void(t) { return E::Undef }
-    if cx.ind(t) { cx.flag_raw(t); return if cx.copyable(t) { cx.clone_e(t, deref(p)) } else { call("$read", vec![p]) } }
+    if cx.ind(t) { cx.flag_raw(t); return if cx.copyable(t) { cx.clone_e(t, deref(p)) } else { cx.clone_e(t, call("$readRaw", vec![p])) } }
     let e = deref(p);
     if cx.copyable(t) && cx.needs_clone(t) { cx.clone_e(t, e) } else { e }
 }

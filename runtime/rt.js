@@ -194,6 +194,8 @@ export function $load32(p, k = 0) {
   return $pcast(k ? $padd(p, k) : p, $D.Uint32Array, 4, $D.Uint8Array).$v;
 }
 export const $arrPtr = (a) => (a instanceof ArrWin ? new Elem(a.b, a.o) : a instanceof Elem || a instanceof FieldRef || a instanceof Cell ? new Elem(a.$v, 0) : a instanceof Addr ? a : new Elem(a, 0));
+// `*const [T; N]` to `*const [T]`: the slice at the array's first element, whichever form its pointer takes
+export const $arrSlice = (a, n) => { const p = $arrPtr(a); return new Slice(p.b, p.o, n); };
 // A pointer to [T; N] inside a longer run of T. The arrays it hands out are views of the same memory.
 class ArrWin {
   constructor(b, o, n) { this.b = b; this.o = o; this.n = n; }
@@ -510,6 +512,10 @@ class Pun {
   set $v(x) { throw new Error("writing one aggregate type as another"); }
 }
 export const $pun = (p) => (p === null || p instanceof Addr || p instanceof Off ? p : p instanceof Pun ? p.p : new Pun(p));
+// what a raw pointer points at, not yet copied: a pointer object's `$v`; an aggregate or array is its own pointer.
+// The compiler copies it by its type (cg.rs `clone_e`): `ptr::read` of an aggregate is a copy, whichever form the
+// pointer has (an element of an array, a field), while a Box or a reference in it is copied as a pointer
+export const $readRaw = (p) => (typeof p === "object" && p !== null && !Array.isArray(p) && !ArrayBuffer.isView(p) ? p.$v : p);
 export const $read = (p) => (p instanceof Elem || p instanceof Off || p instanceof Addr || p instanceof BlkPtr || p instanceof FieldRef || p instanceof Cell ? p.$v : p.$clone ? p.$clone() : p.slice());
 // Where a pointer into bytes sits: its block and byte offset, with the size of one element.
 const peek = (buf) => blockOf.get(buf) ?? new Block(buf, null); // looks, without marking the buffer as raw memory
