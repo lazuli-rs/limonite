@@ -123,8 +123,31 @@ the full survey and Lazuli's checks.
    `None` (also as a null constant) and an Option's payload; a place borrowed so becomes a cell, one address for every
    borrow. `tests/refaddr_local.rs` passes; Lazuli's output is unchanged), replacing `addr_of`'s side variables with the general rule. The
    single-function cases pass; the rest is unchanged.
-4. **Signatures and call sites**: pointer-form parameters and returns, and the adaptation at each call. slab's and
-   once_cell's tests pass.
+4. **Signatures and call sites** (done 2026-11-28): refaddr.rs `plan`, decided after the discover pass and checked
+   by each pass after (a pass whose own functions change the plan is done again). A parameter passes the pointer
+   only if every call in the program can (and the function doesn't escape); the callee reads the value from it once,
+   on entry, after `$refPtr` checks it is a pointer (kept while this is new). A return passes the pointer only if the
+   function's own can. What building it showed:
+   * **The backend's own indexing** (`Vec`'s and slices' `index`, slices' `get`) and **the slice iterator's
+     `next`/`next_back`** are overlays (shims.rs), so they had to give pointers themselves: an element is a place, so
+     its pointer is that place (`new Elem(..)`), and the iterator has `nextPtr`. Without them neither slab's
+     `get(k).unwrap()` nor `iter().max()` could work.
+   * **A constant reference** (`&"false"`, `&b' '`) passed where a pointer is wanted: one cell per constant, made once
+     per module (cg.rs `const_ptr`).
+   * **A seed only where the address is used.** A reference made into a raw pointer that is only read through (std's
+     `transmute_copy`, which `slice_contains` uses on `u8`s) needs no address: the value reads the same through a
+     copy. Without this rule `contains(&b' ')` would pass a pointer instead of the number 32. With it, Lazuli's
+     signals-js, counter and TodoMVC compile to byte-for-byte the same output as without this work.
+   * `tests/refaddr_slab.rs`, `refaddr_onceref.rs` and `refaddr_calls.rs` pass and moved from pending/.
+   * Found on the way, an older silent bug of the same kind for objects: `pending/objaddr.rs` (ROADMAP.md). An
+     object's address in the output is its own, not its position in an array, so the address of a value inside an
+     object that is an array's element doesn't agree with the array's. The full survey showed step 4 reaching it:
+     slab's real `key_of` tests (over its `Entry` objects) went from a loud refusal to a wrong key, which slab's own
+     check happened to catch. So a pointer is given only for places whose address agrees with the rest
+     (refaddr.rs `consistent_place`): a local, a field of a local object, an array's element, a pointer as it stands,
+     a constant, the indexing overlays; not a field reached through a pointer or an index, which stays refused
+     loudly. slab's tests are back to that; once_cell's `once_ref_set` passes. Fixing objects' addresses (next) is
+     what slab needs.
 5. **Escaping instances** keep value form, with the loud failure inside them tested.
 6. Narrow the entries in survey/expected.toml to what's left (`key_of_zst`; the survey's `--strict` report says what
    is stale), and remove the ROADMAP item.

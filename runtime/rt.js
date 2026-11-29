@@ -781,6 +781,9 @@ export function $dynInner(d) {
   if (o === undefined) throw new Error("Rc::from_raw of a trait object pointer that Rc::as_ptr or into_raw did not give");
   return new Dyn(o, d.vt);
 }
+// a parameter passed as the pointer to a reference to a plain value (compiler/src/refaddr.rs): checked, while that is
+// new, to be one (a pointer has `$v`; an Option's may be null)
+export function $refPtr(p, opt) { if ((p === null && opt) || (p !== null && typeof p === "object" && "$v" in p)) return p; throw new Error("refaddr: a value where a pointer was expected"); }
 export function $container(p, d, size, from) {
   if (p instanceof ZstIn) return p.o;
   if (p === null || p instanceof Addr) return p;

@@ -496,28 +496,34 @@ pub fn compile<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crate::
     // Rc counts skipped where nothing can observe them (rcfree.rs): a pass that only finds every function, the choice
     // from what they show, then the real pass, whose own functions are checked against the choice it was made with
     if let Some(off) = rcfree::off_reason(tcx) {
-        let (out, f) = compile_pass(tcx, main, exported, runtime, None, false, Some(off), false);
+        let (out, f) = compile_pass(tcx, main, exported, runtime, None, false, Some(off), false, None);
         rcfree::report(tcx, &f, &Default::default());
         return out;
     }
-    let (_, mut facts) = compile_pass(tcx, main, exported, runtime, None, true, None, false);
-    // references to plain values whose address is needed (refaddr.rs; docs/REFERENCES.md): decided, and reported,
-    // but not used yet
-    if std::env::var_os("JS_REF_REPORT").is_some() {
+    let (_, mut facts) = compile_pass(tcx, main, exported, runtime, None, true, None, false, None);
+    // references to plain values whose address is needed (refaddr.rs; docs/REFERENCES.md): the whole program's
+    // choice, from what the functions show; a pass whose own functions change it is done again
+    let exported_defs: rustc_data_structures::fx::FxHashSet<DefId> = exported.iter().map(|e| e.def).collect();
+    let make_plan = |facts: &rcfree::Facts<'tcx>| {
         let cx = Cx::new(tcx);
-        let d = crate::refaddr::decide(&cx, &facts.refs);
-        crate::refaddr::report(&cx, &facts.refs, &d);
-    }
+        let (p, wanted) = crate::refaddr::plan(&cx, &facts.refs, &exported_defs);
+        if std::env::var_os("JS_REF_REPORT").is_some() { crate::refaddr::report(&cx, &facts.refs, &p, &wanted, &exported_defs) }
+        std::rc::Rc::new(p)
+    };
+    let mut ref_plan = if crate::refaddr::full() { Some(make_plan(&facts)) } else { None };
     let mut free = rcfree::eligible(tcx, &facts, None);
     // TypeIds shared, one array per type, when no function the program has can write one in place (rep.rs
     // `type_id_writes`); a pass that finds one after all is done again without (its own functions are scanned too)
     let mut share = !facts.type_id_written && std::env::var_os("JS_COPY_TYPE_IDS").is_none();
     for pass in 2..6 {
-        let (out, f) = compile_pass(tcx, main, exported, runtime, Some(free.clone()), false, None, share);
+        let (out, f) = compile_pass(tcx, main, exported, runtime, Some(free.clone()), false, None, share, ref_plan.clone());
         facts.merge(f);
         let again = rcfree::eligible(tcx, &facts, Some(&free));
         let share_again = share && !facts.type_id_written;
-        if again.len() == free.len() && share_again == share {
+        let plan_again = if ref_plan.is_some() { Some(make_plan(&facts)) } else { None };
+        let plan_same = match (&ref_plan, &plan_again) { (Some(a), Some(b)) => **a == **b, (None, None) => true, _ => false };
+        ref_plan = plan_again;
+        if again.len() == free.len() && share_again == share && plan_same {
             if std::env::var_os("JS_RC_REPORT").is_some() { eprintln!("rc counts: {pass} passes") }
             rcfree::report(tcx, &facts, &free);
             return out;
@@ -525,18 +531,19 @@ pub fn compile<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crate::
         free = again;
         share = share_again;
     }
-    compile_pass(tcx, main, exported, runtime, None, false, Some("no stable choice".into()), false).0
+    compile_pass(tcx, main, exported, runtime, None, false, Some("no stable choice".into()), false, None).0
 }
 
 /// One pass over everything reachable: with `free`, the Rc payloads whose counts are skipped; `discover`: only find the
 /// functions. Returns the module and what its functions showed (rcfree.rs).
-fn compile_pass<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crate::exports::Export], runtime: &str, free: Option<rustc_data_structures::fx::FxHashSet<ty::Ty<'tcx>>>, discover: bool, off: Option<String>, share_type_ids: bool) -> ((String, String), crate::rcfree::Facts<'tcx>) {
+fn compile_pass<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crate::exports::Export], runtime: &str, free: Option<rustc_data_structures::fx::FxHashSet<ty::Ty<'tcx>>>, discover: bool, off: Option<String>, share_type_ids: bool, ref_plan: Option<std::rc::Rc<crate::refaddr::Plan<'tcx>>>) -> ((String, String), crate::rcfree::Facts<'tcx>) {
     crate::js::STATICS.with(|s| s.borrow_mut().clear());
     FIXED.with(|x| x.borrow_mut().clear());
     COPY.with(|x| x.borrow_mut().clear());
     let mut cx = Cx::new(tcx);
     cx.discover = discover;
     cx.share_type_ids = share_type_ids;
+    cx.ref_plan = ref_plan;
     *cx.rc_free.borrow_mut() = free;
     cx.rc_facts.borrow_mut().off = off;
     let m = main.map(|main| cx.fn_name(Instance::mono(tcx, main)));

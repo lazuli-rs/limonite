@@ -18,8 +18,7 @@ fn main() {
     println!("{} {}", offset_in(&v, largest(&v)), *largest(&v));
     // the same place by two ways, and two places holding equal values
     println!("{} {} {}", ptr::eq(pick(&v, 1), &v[1]), ptr::eq(pick(&v, 1), &v[3]), ptr::eq(generic_addr(&v[2]), pick_twice(&v, 2)));
-    // generic over a plain value, and over an object (which already has an address)
+    // generic over a plain value of another type (objects in arrays: pending/objaddr.rs)
     let bytes = [1u8, 2, 3];
-    let pairs = [(1u32, 2u32), (3, 4)];
-    println!("{} {}", generic_addr(&bytes[2]) as usize - bytes.as_ptr() as usize, (generic_addr(&pairs[1]) as usize - pairs.as_ptr() as usize) / 8);
+    println!("{}", generic_addr(&bytes[2]) as usize - bytes.as_ptr() as usize);
 }

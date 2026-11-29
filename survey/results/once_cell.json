@@ -1,10 +1,10 @@
 {
  "crate": "once_cell",
  "version": "1.21.4",
- "limonite": "0dc80d0",
+ "limonite": "880c4f2",
  "date": "2026-11-29",
  "native": 75,
- "same": 51,
+ "same": 52,
  "hostOnly": 0,
  "differences": [
   {
@@ -47,12 +47,6 @@
    "native": "ok",
    "js": "FAILED",
    "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
-  },
-  {
-   "test": "race::once_ref_set",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "error in the JS output, not a Rust panic: Error: taking the address of a reference to a plain value is not supported"
   },
   {
    "test": "race::once_ref_smoke_test",

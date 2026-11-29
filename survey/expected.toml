@@ -154,12 +154,6 @@ category = "unwinding"
 reason = "It catches a panic with catch_unwind, which needs panic=unwind; Limonite builds with panic=abort, so the caught panic stops the test instead."
 
 [[difference]]
-crate = "once_cell"
-tests = ["race::once_ref_set"]
-category = "addresses"
-reason = "It takes the address of a reference to a plain value that arrived as an argument or return value; such references are the value itself in Limonite, which refuses the address loudly (docs/PROTOTYPE.md, deferred)."
-
-[[difference]]
 crate = "ordered-float"
 tests = ["not_nan_panic_safety"]
 category = "unwinding"
@@ -221,9 +215,15 @@ reason = "It catches a panic with catch_unwind, which needs panic=unwind; Limoni
 
 [[difference]]
 crate = "slab"
-tests = ["key_of_layout_optimizable", "key_of_tagged", "key_of_zst"]
+tests = ["key_of_layout_optimizable", "key_of_tagged"]
 category = "addresses"
-reason = "It takes the address of a reference to a plain value that arrived as an argument or return value; such references are the value itself in Limonite, which refuses the address loudly (docs/PROTOTYPE.md, deferred)."
+reason = "key_of subtracts the storage's start from the address of a value inside one of its Entry objects; an object's address in Limonite isn't its position in the array (ROADMAP.md, pending/objaddr.rs), so that address is refused loudly."
+
+[[difference]]
+crate = "slab"
+tests = ["key_of_zst"]
+category = "addresses"
+reason = "It turns the address of a zero-sized value into a number; Limonite keeps no place for zero-sized values (ZstAddr), so that is refused loudly (docs/PROTOTYPE.md)."
 
 [[difference]]
 crate = "smallvec"
