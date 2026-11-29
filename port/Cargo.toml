@@ -14,7 +14,7 @@ categories = ["web-programming", "wasm"]
 name = "port"
 
 [lints.rust]
-unexpected_cfgs = { level = "allow", check-cfg = ["cfg(limonite)"] }
+unexpected_cfgs = { level = "allow", check-cfg = ["cfg(limonite)", "cfg(port_tls_table)"] }
 
 [features]
 # `port::fetch` natively (on the web it is JS's own `fetch`, always there): ureq, HTTP/1.1, plain http
@@ -29,6 +29,10 @@ ureq = { version = "3.1", default-features = false, optional = true }
 url = "2.5"
 # RegExp natively: an ECMAScript regex engine (JS's semantics, not the regex crate's)
 regress = { version = "0.12", features = ["utf16"] }
+
+# `port::thread_local!` on Android: every static behind one pthread key (src/tls.rs)
+[target.'cfg(any(target_os = "android", port_tls_table))'.dependencies]
+libc = "0.2"
 
 [target.'cfg(not(limonite))'.dev-dependencies]
 gcmodule = { version = "0.3", default-features = false, features = ["derive"] }

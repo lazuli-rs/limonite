@@ -61,7 +61,7 @@ mod imp {
     /// a repeating timer: its callback, period, the timer for its next run, and whether it keeps `run` going
     struct Repeat { f: Rc<dyn Fn()>, ms: f64, next: Id, keep: bool }
     struct Loop { micro: VecDeque<Job>, timers: BTreeMap<Id, Timer>, repeats: HashMap<IntervalId, Repeat>, seq: u64 }
-    thread_local! {
+    crate::thread_local! {
         static LOOP: RefCell<Loop> = RefCell::new(Loop { micro: VecDeque::new(), timers: BTreeMap::new(), repeats: HashMap::new(), seq: 0 });
         static WAKER: RefCell<Option<std::rc::Rc<dyn Fn()>>> = const { RefCell::new(None) };
     }

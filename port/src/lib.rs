@@ -16,6 +16,10 @@
 // lint for one C symbol declared twice would otherwise warn about in every build that uses port.
 #![cfg_attr(limonite, allow(clashing_extern_declarations))]
 
+// (first: port's own modules use its thread_local!)
+#[macro_use]
+mod tls;
+pub use tls::{AccessError, LocalKey};
 pub mod console;
 mod collections;
 mod event_loop;

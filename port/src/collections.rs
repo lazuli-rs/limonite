@@ -229,7 +229,7 @@ mod imp {
     impl<K: Key, V: Clone + Trace> WeakMap<K, V> {
         pub fn new() -> WeakMap<K, V> {
             // (an id never reused: an entry outliving its map can never answer for another)
-            thread_local! { static NEXT: core::cell::Cell<u64> = const { core::cell::Cell::new(1) }; }
+            crate::thread_local! { static NEXT: core::cell::Cell<u64> = const { core::cell::Cell::new(1) }; }
             WeakMap { id: NEXT.with(|n| { let id = n.get(); n.set(id + 1); id }), held: Map::new() }
         }
         pub fn has(&self, k: &K) -> bool { match k.ephemerons() { Some(e) => e.get(self.id).is_some(), None => self.held.has(k) } }

@@ -208,7 +208,7 @@ mod imp {
         fn ephemerons(&self) -> Option<&Ephemerons> { Some(&self.0.weak) }
     }
 
-    thread_local! {
+    crate::thread_local! {
         static OBJECT_PROTO: Object = Object::make(false, None);
         static ARRAY_PROTO: Object = Object::make(false, Some(OBJECT_PROTO.with(|p| p.clone())));
     }

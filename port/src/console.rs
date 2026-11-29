@@ -11,7 +11,7 @@ use std::rc::Rc;
 /// what a listener is told: the method (`"warn"`, `"error"`, `"info"`, `"log"`) and the message
 pub type Listener = Rc<dyn Fn(&'static str, &str)>;
 
-thread_local! {
+crate::thread_local! {
     static LISTENER: RefCell<Option<Listener>> = const { RefCell::new(None) };
 }
 

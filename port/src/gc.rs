@@ -14,7 +14,10 @@ use std::mem::ManuallyDrop;
 
 #[derive(Clone, Copy, PartialEq)]
 enum State { Unset, Live, TornDown }
-thread_local! {
+// (std's thread_local!, not port's: their order against gcmodule's own thread-local is what this relies on; with std's
+// pthread keys (Android), the sentinel's key is made before the space's, at its first use, and destroyed first. Port's
+// other statics, in port::thread_local!'s table, are then destroyed before the space or after the sentinel: either is safe)
+std::thread_local! {
     // (no destructor: readable to the thread's very end)
     static STATE: Cell<State> = const { Cell::new(State::Unset) };
     static SENTINEL: Sentinel = {
@@ -27,6 +30,9 @@ thread_local! {
 struct Sentinel;
 impl Drop for Sentinel {
     fn drop(&mut self) {
+        // (port::thread_local!'s statics, when they share one table (Android): dropped now, while the space is alive)
+        #[cfg(any(target_os = "android", port_tls_table))]
+        crate::tls::drop_now();
         crate::obj::collect();
         STATE.with(|s| s.set(State::TornDown));
     }

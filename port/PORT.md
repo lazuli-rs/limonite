@@ -62,6 +62,7 @@ tested on real code.
 | `console::{warn, error, info, log}` | the real `console` (looked up at each call, so spies see it) | stderr |
 | `Thrown`, `TypeError`, `RangeError` | any thrown value (a Rust one boxed so it comes back the same) | `Rc<dyn Any + Debug>`, not traced |
 | `promise.await`, `spawn_local`, `test_async` | the same Rust executor, polling on microtasks | the same |
+| `thread_local!`, `LocalKey`, `AccessError` | std's | std's; on Android every static in one per-thread table behind one pthread key (std gives each its own, and bionic has 128 per process): std's syntax and `LocalKey` API (`with`, `try_with`, `set`/`get`/`take`/`replace`, `with_borrow(_mut)`), lazy, dropped at thread exit most recently initialized first (src/tls.rs; tests/thread_local.rs, also run with `--cfg port_tls_table`) |
 
 An `.await` of a settled promise takes two microtasks (the reaction, then the poll) where JS's `await` takes one; it is
 the same on both targets. Code whose timing JS callers observe uses `then`, which is JS's exactly.
@@ -98,7 +99,8 @@ an object could look unreferenced while a holder the collector cannot see still 
 * **When a thread ends**, its garbage cycles are freed (a last `collect()`, while gcmodule's object space is still
   alive). What is still held then, by a thread-local destroyed after that space (one touched before the thread's
   first object), is leaked with the thread: its handles are forgotten, never dropped against the freed space
-  (`src/gc.rs`; tests/teardown.rs).
+  (`src/gc.rs`; tests/teardown.rs). On Android, port's `thread_local!` statics are dropped then too, before the last
+  `collect()`, whatever the order of the thread's pthread keys.
 
 **Rule: no `Drop` impl may call a `Func` (or anything that might).** When `collect()` frees a cycle it drops the
 objects' contents in no particular order, so a traced function's captures can already be gone when another object in

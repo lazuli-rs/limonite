@@ -107,7 +107,7 @@ pub fn thrown_to_js(e: Thrown) -> Js {
         }
     }
 }
-thread_local! { static THROWN_OUT: core::cell::Cell<Option<fn(&Thrown) -> Option<Js>>> = core::cell::Cell::new(None); }
+crate::thread_local! { static THROWN_OUT: core::cell::Cell<Option<fn(&Thrown) -> Option<Js>>> = core::cell::Cell::new(None); }
 /// Bindings that give Rust errors a JS form (an `Error` subclass instance, made to stand for the Rust value with
 /// [`mark_thrown`]) install it here, so a Rust error thrown into JS anywhere (a proxy trap, a function value, a
 /// rejection) crosses in that form. `None` from the converter: the default box.

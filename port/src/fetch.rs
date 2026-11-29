@@ -186,7 +186,7 @@ mod imp {
         use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
         type Outcome = Result<Response, String>;
-        thread_local! {
+        crate::thread_local! {
             /// requests in flight: each one's channel from its thread, and its promise's resolving functions
             static INFLIGHT: RefCell<Vec<(Receiver<Outcome>, Resolvers<Response>)>> = const { RefCell::new(Vec::new()) };
             /// the polling timer's delay (ms), while one is set; 0: none

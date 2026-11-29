@@ -36,3 +36,7 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           cd cli && cargo +stable build --locked
+      - name: Port natively, with std's thread-locals and with Android's one-key table
+        run: |
+          cd port && cargo +stable test
+          RUSTFLAGS="--cfg port_tls_table" CARGO_TARGET_DIR=target/tls-table cargo +stable test

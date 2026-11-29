@@ -223,6 +223,7 @@ name = "limonite-port"
 version = "0.1.4"
 dependencies = [
  "gcmodule",
+ "libc",
  "regress",
  "ureq",
  "url",
