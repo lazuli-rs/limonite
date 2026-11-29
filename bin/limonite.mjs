@@ -35,14 +35,19 @@ if (process.env.LIMONITE_SOURCE_MAP) {
 }
 const stamp = crypto.createHash("sha256").update(fs.readFileSync(BACKEND)).update(fs.readFileSync(`${ROOT}/runtime/rt.js`)).update(process.env.JS_KEEP_RC_COUNTS ? "keep-rc-counts" : "").update(process.env.JS_SOURCE_MAP ? "source-map" : "").digest("hex").slice(0, 16);
 FLAGS.push(`--cfg=limonite_backend="${stamp}"`);
-// Source paths in the output (panic locations) relative, never the machine's own: a shipped bundle must not carry
-// the developer's home directory or folder layout. rustc applies the last mapping that matches, so the most specific
-// prefixes come last.
-FLAGS.push(`--remap-path-prefix=${os.homedir()}=~`, `--remap-path-prefix=${ROOT}/=`, `--remap-path-prefix=${process.cwd()}/=`);
+// Source paths in the output (panic locations, `file!()`) never the machine's own: a shipped bundle must not carry the
+// developer's home directory or folder layout. Cargo's trim-paths does it as a native release build with it would
+// (TRIM_PATHS below): the workspace's files relative to it, a registry crate's as `<name>-<version>/src/..`, any other
+// path dependency's the same way, wherever it is on the disk.
 // `#[cfg(limonite)]` for code that wants to know it is being compiled to JS, and getrandom's custom backend
 FLAGS.push("--cfg=limonite", '--cfg=getrandom_backend="custom"');
-// LIMONITE_RUSTFLAGS: more flags for rustc, separated by \x1f as CARGO_ENCODED_RUSTFLAGS is (lazuli-cli: the platform,
-// `--cfg=lazuli_platform="web"`)
+// The caller's own flags for rustc, as cargo takes them for a build for another target: CARGO_ENCODED_RUSTFLAGS
+// (separated by \x1f), else RUSTFLAGS (by spaces). Limonite passes its flags in CARGO_ENCODED_RUSTFLAGS, which cargo
+// prefers to both, so without this they would be silently dropped.
+const callerFlags = process.env.CARGO_ENCODED_RUSTFLAGS !== undefined ? process.env.CARGO_ENCODED_RUSTFLAGS.split("\x1f") : (process.env.RUSTFLAGS ?? "").split(/\s+/);
+FLAGS.push(...callerFlags.filter(Boolean));
+// LIMONITE_RUSTFLAGS: flags for the JS build only (where RUSTFLAGS would reach native builds too), separated by \x1f as
+// CARGO_ENCODED_RUSTFLAGS is (lazuli-cli: the platform, `--cfg=lazuli_platform="web"`; `-Zlocation-detail=none`)
 if (process.env.LIMONITE_RUSTFLAGS) FLAGS.push(...process.env.LIMONITE_RUSTFLAGS.split("\x1f").filter(Boolean));
 const [cmd, ...rest] = process.argv.slice(2);
 const dash = rest.indexOf("--");
@@ -69,7 +74,10 @@ const policy = (() => {
   const m = pkg?.metadata?.limonite;
   return m && (m.avoid?.length || m.deny?.length) ? { avoid: m.avoid ?? [], deny: m.deny ?? [] } : null;
 })();
-const env = { ...process.env, ...(cmd === "size" || policy ? { JS_REPORT: report } : {}), RUSTC_ICE: "0", CARGO_ENCODED_RUSTFLAGS: FLAGS.join("\x1f"), CARGO_TARGET_DIR: path.resolve(process.env.CARGO_TARGET_DIR ?? "target", "js-build") };
+// (`object`: the paths a compiled program carries, its panic locations and `file!()`; not diagnostics, which keep the
+// real paths)
+const TRIM_PATHS = { CARGO_PROFILE_RELEASE_TRIM_PATHS: "object" };
+const env = { ...process.env, ...TRIM_PATHS, ...(cmd === "size" || policy ? { JS_REPORT: report } : {}), RUSTC_ICE: "0", CARGO_ENCODED_RUSTFLAGS: FLAGS.join("\x1f"), CARGO_TARGET_DIR: path.resolve(process.env.CARGO_TARGET_DIR ?? "target", "js-build") };
 // drop-in replacements for crates that refuse wasm32-unknown-unknown (crates/getrandom02, crates/wait-timeout). Cargo
 // keeps a locked version over a patch of another version, so each copy takes the locked version of its series (the
 // code is the newest release of that series, which the older ones are compatible with); the project's files stay as
@@ -103,7 +111,7 @@ const DROP_INS = [{ name: "getrandom", dir: "crates/getrandom02", series: "0.2",
   if (lock && !(fs.existsSync(base) && fs.readFileSync(base, "utf8") === lock)) { fs.writeFileSync(base, lock); fs.writeFileSync(ours, lock); }
   PATCHES.push("--config", `resolver.lockfile-path=${JSON.stringify(ours)}`);
 }
-const r = await cargoRun(["+nightly-2026-11-24", ...PATCHES, ...(cmd === "test" ? ["build", "--tests", "--keep-going"] : ["build"]), "--target", "wasm32-unknown-unknown", "--release", "--message-format=json-render-diagnostics", ...opts.filter((o) => !(cmd === "test" && o === "--no-fail-fast"))], { env, stdio: ["inherit", "pipe", "inherit"] }, "js");
+const r = await cargoRun(["+nightly-2026-11-24", "-Ztrim-paths", ...PATCHES, ...(cmd === "test" ? ["build", "--tests", "--keep-going"] : ["build"]), "--target", "wasm32-unknown-unknown", "--release", "--message-format=json-render-diagnostics", ...opts.filter((o) => !(cmd === "test" && o === "--no-fail-fast"))], { env, stdio: ["inherit", "pipe", "inherit"] }, "js");
 // for tests, run the binaries that built even if another one did not (`--keep-going`: one test binary that does not
 // compile, such as one that assumes 64-bit pointers, does not stop the others from being built; `--no-fail-fast` is
 // accepted, as every binary runs anyway)
@@ -163,6 +171,16 @@ function writeModule(text, file) {
   for (const [name, t] of parts) { const f = path.join(path.dirname(file), fix(name)); write(f, fix(t)); chunkFiles.push(f); }
 }
 
+// every package of the build by `<name>-<version>`: its folder (for source maps of trimmed paths), asked of cargo once
+let pkgDirs = null;
+function packageDirs() {
+  if (pkgDirs) return pkgDirs;
+  pkgDirs = new Map();
+  const r = spawnSync("cargo", ["+nightly-2026-11-24", ...PATCHES, "metadata", "--format-version", "1"], { encoding: "utf8", maxBuffer: 1 << 28 });
+  if (r.status === 0) for (const p of JSON.parse(r.stdout).packages) pkgDirs.set(`${p.name}-${p.version}`, path.dirname(p.manifest_path));
+  return pkgDirs;
+}
+
 // A module's markers (`/*@@n*/`: where the Rust line `locs[n]` starts, compiler/src/cg.rs `mark`) as a source map
 // (version 3), and its text without them. A marker on a line of its own takes the line with it, and maps to the code
 // after it. Sources are the files' remapped names; their text is in the map when the file is found (the program's,
@@ -212,7 +230,11 @@ function sourceMap(text, file, locs) {
     mappings.push(segs.sort((a, b) => a[0] - b[0]).filter((s) => !seen.has(s[0]) && seen.add(s[0])).map((s) => { const r = vlq(s[0] - pc) + vlq(s[1] - prev[0]) + vlq(s[2] - prev[1]) + vlq(s[3] - prev[2]); pc = s[0]; prev = [s[1], s[2], s[3]]; return r; }).join(","));
   }
   const content = (name) => {
-    const tries = name.startsWith("~/") ? [path.join(os.homedir(), name.slice(2))] : path.isAbsolute(name) ? [name] : [path.resolve(process.cwd(), name), path.resolve(ROOT, name)];
+    // (a dependency's path as trim-paths gives it, `/cargo/deps/<name>-<version>/..` or `/cargo/registry/<hash>/..`:
+    // that package's folder, from cargo metadata)
+    const dep = /^\/cargo\/(?:deps|registry\/[^/]+)\/([^/]+)\/(.*)$/.exec(name);
+    const tries = dep ? [packageDirs().get(dep[1])].filter(Boolean).map((d) => path.join(d, dep[2]))
+      : name.startsWith("~/") ? [path.join(os.homedir(), name.slice(2))] : path.isAbsolute(name) ? [name] : [path.resolve(process.cwd(), name), path.resolve(ROOT, name)];
     for (const f of tries) { try { return fs.readFileSync(f, "utf8"); } catch {} }
     return null;
   };
@@ -410,11 +432,10 @@ async function wasmPieces(outputs) {
   if (meta.status !== 0) { process.stderr.write(meta.stderr ?? ""); console.error("limonite: cargo metadata failed, so the #[wasm] crates cannot be found"); return false; }
   const pkgs = JSON.parse(meta.stdout).packages;
   const flags = [
-    "--cfg=limonite", "--cfg=limonite_wasm", '--cfg=getrandom_backend="custom"',
-    `--remap-path-prefix=${os.homedir()}=~`, `--remap-path-prefix=${ROOT}/=`, `--remap-path-prefix=${process.cwd()}/=`,
+    "--cfg=limonite", "--cfg=limonite_wasm", '--cfg=getrandom_backend="custom"', ...callerFlags.filter(Boolean),
   ];
   const wenv = {
-    ...process.env, CARGO_ENCODED_RUSTFLAGS: flags.join("\x1f"),
+    ...process.env, ...TRIM_PATHS, CARGO_ENCODED_RUSTFLAGS: flags.join("\x1f"),
     CARGO_TARGET_DIR: path.resolve(process.env.CARGO_TARGET_DIR ?? "target", "wasm-build"),
     // cargo's release profile, without debug info. Neither LTO nor one codegen unit, though they save ~3%: when one
     // LLVM module holds both declarations of a `js:` import declared twice with different signatures (port has
@@ -432,7 +453,7 @@ async function wasmPieces(outputs) {
     const pkg = pkgs.find((p) => p.targets.some((t) => t.kind.some((k) => ["lib", "rlib", "cdylib", "dylib", "staticlib"].includes(k)) && t.name.replaceAll("-", "_") === name));
     if (!pkg) { console.error(`limonite: the output calls #[wasm] functions of crate ${name}, but no package has a library of that name`); return false; }
     console.error(`limonite: building ${pkg.name}'s #[wasm] functions to wasm32-unknown-unknown`);
-    const r = await cargoRun(["+nightly-2026-11-24", ...PATCHES, "rustc", "-p", `${pkg.name}@${pkg.version}`, "--lib", "--crate-type", "cdylib", "--target", "wasm32-unknown-unknown", "--release", "--message-format=json-render-diagnostics", ...pass], { env: wenv }, "wasm");
+    const r = await cargoRun(["+nightly-2026-11-24", "-Ztrim-paths", ...PATCHES, "rustc", "-p", `${pkg.name}@${pkg.version}`, "--lib", "--crate-type", "cdylib", "--target", "wasm32-unknown-unknown", "--release", "--message-format=json-render-diagnostics", ...pass], { env: wenv }, "wasm");
     if (r.status !== 0) {
       const undef = [...r.stderr.matchAll(/undefined symbol: (js:[^\n]*)/g)].map((m) => m[1]);
       if (undef.length) jsOnly(undef); else process.stderr.write(r.stderr);

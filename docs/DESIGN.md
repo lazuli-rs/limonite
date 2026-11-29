@@ -328,6 +328,11 @@ MIR with inlining on and measured per element **[V]** ([checks.rs](evidence/benc
   `core::fmt` unless the program formats anyway. Built: rustc's own `-Zlocation-detail=none` (or `=line`, `=file`, ...,
   passed in `LIMONITE_RUSTFLAGS`) leaves the locations out as the native build does: a panic prints `<redacted>:0:0`
   and `Location::caller()` says so. About 2% of a Lazuli app, brotli (docs/agents/COMPILER-SIZE.log.md, round 3).
+  The paths in locations (and `file!()`) are Cargo's trim-paths ones (`object` scope, as a native release build with
+  it gives): the workspace's files relative to it, a dependency's `/cargo/deps/<name>-<version>/..` or
+  `/cargo/registry/<hash>/<name>-<version>/..`, so a shipped bundle carries nothing of the machine it was built on.
+  Flags for rustc: the caller's `RUSTFLAGS` (or `CARGO_ENCODED_RUSTFLAGS`) as cargo takes them, and
+  `LIMONITE_RUSTFLAGS` for the JS build only.
 * **No unchecked mode.** Outside `unsafe`, JS already prevents memory corruption, except in pooled byte arenas (3.6), where
   a missing bounds check would let one string read another's bytes. That is a leak like Heartbleed, so checks on arena
   blocks are security-relevant, and arena blocks are zeroed on reuse.
