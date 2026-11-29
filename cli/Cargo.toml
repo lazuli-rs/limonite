@@ -1,6 +1,6 @@
 [package]
 name = "limonite-cli"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 description = "Limonite's command: builds, runs and tests Rust crates compiled to JavaScript, with a prebuilt backend it downloads once"
