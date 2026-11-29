@@ -136,7 +136,7 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
     let whole = |o: &Operand<'tcx>| match o { Operand::Copy(q) | Operand::Move(q) if q.projection.is_empty() => Some(q.local), _ => None };
     let mut out = Defs { seeds: Default::default(), defs: Default::default(), args: vec![], gargs: vec![], fields: Default::default(), raw_fields: Default::default(), tuples: Default::default() };
     // (a raw pointer to a field, and the reference its owner is reached through, if any)
-    let mut raw_candidates: Vec<(Local, Option<Local>)> = vec![];
+    let mut raw_candidates: Vec<(Local, Option<Local>, bool)> = vec![];
     let aggs = if full { agg_fields(cx, body) } else { Default::default() };
     // tuples built once, from their elements (a second assignment, or one in pieces, makes the tuple unknown)
     let mut twice: FxHashSet<Local> = Default::default();
@@ -155,7 +155,13 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
     }
     for l in &twice { out.tuples.remove(l); }
     // (reference, the raw pointer made from it): a seed only if that pointer's address is used (`read_only`)
-    let mut candidates: Vec<(Local, Local)> = vec![];
+    let mut candidates: Vec<(Local, Local, bool)> = vec![];
+    // whether a statement is std's own code (core, alloc, std, hashbrown): inlined from it, or expanded from one of
+    // its macros (`thread_local!`'s accessor), or not
+    let std_at = |si: &mir::SourceInfo| {
+        si.scope.inlined_instance(&body.source_scopes).map_or_else(|| in_std(cx, body.source.def_id()), |i| in_std(cx, i.def_id()))
+            || si.span.macro_backtrace().any(|e| e.macro_def_id.is_some_and(|d| in_std(cx, d)))
+    };
     // (a body that receives its untupled arguments as one tuple, `spread_arg`: its parameters aren't numbered as its
     // callers' arguments, so they are followed no further)
     for i in 1..=body.arg_count { let l = Local::from_usize(i); if rf(l) { out.defs.entry(l).or_default().push(if body.spread_arg.is_some() { Def::Other } else { Def::Param(i - 1) }) } }
@@ -169,12 +175,12 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
                 Rvalue::RawPtr(_, q) if q.projection.len() == 1 && matches!(q.projection[0], ProjectionElem::Deref) && addr_ref(cx, ty(q.local)) => Some(q.local),
                 _ => None,
             };
-            if let Some(q) = made { if p.projection.is_empty() && full { candidates.push((q, p.local)) } else { out.seeds.insert(q); } }
+            if let Some(q) = made { if p.projection.is_empty() && full { candidates.push((q, p.local, std_at(&st.source_info))) } else { out.seeds.insert(q); } }
             if let Some(fs) = aggs.get(&p.local) { agg_assign(&mut out.fields, &aggs, p, r, fs) }
             if let (true, true, Rvalue::RawPtr(_, q)) = (full && objects(), p.projection.is_empty(), r) {
                 if matches!(q.projection.last(), Some(ProjectionElem::Field(..))) {
                     let through = matches!(q.projection.first(), Some(ProjectionElem::Deref)) && refobj(cx, ty(q.local)) && q.projection[1..].iter().all(|e| matches!(e, ProjectionElem::Field(..) | ProjectionElem::Downcast(..)));
-                    raw_candidates.push((p.local, through.then_some(q.local)));
+                    raw_candidates.push((p.local, through.then_some(q.local), std_at(&st.source_info)));
                 }
             }
             // (borrowed: its fields may change behind the borrow)
@@ -233,13 +239,12 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
     // objects and their elements' pointers apart without one. One made from a reference to a plain value does: its
     // `Copied` refuses to be compared)
     let (ro, ro_eq) = read_only(body);
-    // (inside std, only what uses an address itself: std's own raw pointers are passed around everywhere, and
-    // following them all would change every program's output for nothing)
-    let std = in_std(cx, body.source.def_id());
-    let pos = if std { positive(cx, body) } else { Default::default() };
-    let used = |ptr: &Local| if std { pos.contains(ptr) } else { !ro_eq.contains(ptr) };
-    for (q, ptr) in candidates { if if refobj(cx, ty(q)) { used(&ptr) } else { !ro.contains(&ptr) } { out.seeds.insert(q); } }
-    for (ptr, owner) in raw_candidates { if used(&ptr) { out.raw_fields.insert(ptr); if let Some(o) = owner { out.seeds.insert(o); } } }
+    // (made in std's own code, inlined here or not, only what uses an address itself: std's own raw pointers are
+    // passed around and stored everywhere, and following them all would change every program's output for nothing)
+    let pos = if candidates.iter().any(|c| c.2) || raw_candidates.iter().any(|c| c.2) { positive(cx, body) } else { Default::default() };
+    let used = |ptr: &Local, std: bool| if std { pos.contains(ptr) } else { !ro_eq.contains(ptr) };
+    for (q, ptr, std) in candidates { if if refobj(cx, ty(q)) { used(&ptr, std) } else { !ro.contains(&ptr) } { out.seeds.insert(q); } }
+    for (ptr, owner, std) in raw_candidates { if used(&ptr, std) { out.raw_fields.insert(ptr); if let Some(o) = owner { out.seeds.insert(o); } } }
     out
 }
 
@@ -332,7 +337,9 @@ fn read_only<'tcx>(body: &Body<'tcx>) -> (FxHashSet<Local>, FxHashSet<Local>) {
         }
         fn visit_place(&mut self, p: &mir::Place<'tcx>, c: PlaceContext, _: mir::Location) {
             // (read or written through: the pointee's place, not the pointer's address)
-            let read_through = matches!(p.projection.first(), Some(ProjectionElem::Deref)) && matches!(c, PlaceContext::NonMutatingUse(mir::visit::NonMutatingUseContext::Copy | mir::visit::NonMutatingUseContext::Move | mir::visit::NonMutatingUseContext::Inspect) | PlaceContext::MutatingUse(mir::visit::MutatingUseContext::Store | mir::visit::MutatingUseContext::SetDiscriminant | mir::visit::MutatingUseContext::Drop));
+            // (or borrowed through, `&*p`: a reference made that way keeps a pointer of its own if its address is used,
+            // from the place, cg.rs `side_ptr`)
+            let read_through = matches!(p.projection.first(), Some(ProjectionElem::Deref)) && matches!(c, PlaceContext::NonMutatingUse(mir::visit::NonMutatingUseContext::Copy | mir::visit::NonMutatingUseContext::Move | mir::visit::NonMutatingUseContext::Inspect | mir::visit::NonMutatingUseContext::SharedBorrow | mir::visit::NonMutatingUseContext::FakeBorrow | mir::visit::NonMutatingUseContext::RawBorrow) | PlaceContext::MutatingUse(mir::visit::MutatingUseContext::Store | mir::visit::MutatingUseContext::SetDiscriminant | mir::visit::MutatingUseContext::Drop | mir::visit::MutatingUseContext::Borrow | mir::visit::MutatingUseContext::RawBorrow));
             let defined = p.projection.is_empty() && matches!(c, PlaceContext::MutatingUse(mir::visit::MutatingUseContext::Store) | PlaceContext::NonUse(_));
             if !read_through && !defined { self.bad.insert(p.local); }
         }

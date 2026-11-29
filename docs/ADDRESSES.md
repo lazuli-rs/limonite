@@ -1,8 +1,9 @@
 # Addresses inside arrays and structs
 
-Status: design, 2026-11-28, decided with the user: `Elem` pointers beside references, function pointers and `dyn`
-methods included; cost measured afterwards. Nothing here is built yet. ROADMAP.md lists it first under Correctness ("the address of
-an object that is an array's element"); `pending/objaddr.rs` is its first test.
+Status: built, 2026-11-29 (steps 1–5 below; decided with the user: `Elem` pointers beside references, function
+pointers and `dyn` methods included, cost measured afterwards). Its tests: `tests/objaddr.rs`, `addr_elems.rs`,
+`addr_fields.rs`, `addr_calls.rs`, and `refaddr_fnptr.rs`/`refaddr_dyn.rs` (refused loudly before). `JS_OBJ_ADDR=0`
+turns off its references to objects and fields; `JS_REF_REPORT=1` prints the plan, groups included.
 
 ## The problem
 
@@ -64,9 +65,13 @@ element `i` the address `start + i * stride`. A later use with another size (a p
 it became a number) is loud, never a second stride. `$fromExposed` and `$addrLow` use the recorded stride instead of 16.
 
 **Object elements.** `$addrOf(Elem(b, i))` with an object at `b[i]` gives the slot's address (the rule above), not
-the object's own. The runtime records which objects it has given a slot address (a WeakMap, object → slot), so that
-the address of the same object reached bare (cause 3) can be refused loudly instead of answered with its own
-address: "the address of an array's element, reached through a reference the backend did not follow".
+the object's own. When the element is the struct itself (not a `Box` of one: the compiler passes a third argument
+saying so, `addr_args`), the runtime records that slot address for the object (rt.js `slotOf`), and the same object
+reached bare (cause 3) gives it from then on, so the two forms of one pointer agree (an address used as a key keeps
+finding its entry). Moved to another slot, the object gets that slot's address the next time it is asked for there,
+as natively a moved value is elsewhere. (The design had the bare form refused instead; answering keeps more programs
+working, and the residual case below is the same either way.) `$peq` knows an element that is an object equals that
+object.
 
 **References to objects whose address is used: a pointer beside them.** This is docs/REFERENCES.md's machinery
 (refaddr.rs: seeds, edges, the whole-program plan, `consistent_place`), today limited to references to plain
@@ -85,24 +90,43 @@ applies to references to plain values too, so `pending/loud/refaddr_fnptr.rs` an
 answers instead of their refusals. The cost: every member pays the pointer form (an `Elem` per call) when one needs
 it. Decided to accept, and to measure.
 
-**Fields.** A field's pointer gets its byte offset from rustc's layout, and its address is its owner's address plus
-that offset. Struct classes already carry `$offs` (offset → field) where byte arithmetic needs them; the reverse
-(field → offset) is emitted the same way, only for the types whose fields' addresses are taken. With side pointers,
-`&(*p).f` for a `p` that sits in an array is `p`'s slot address plus the offset, which is what `consistent_place`
-waits for: with this, fields reached through a pointer or an index get pointers too, and that restriction goes.
+**Fields.** A reference to a field whose address is used, and a raw pointer to one, is made from its owner's pointer:
+`SubField(owner's pointer, key, offset, owner's size)` (rt.js), whose address is the owner's plus the field's offset
+from rustc's layout (cg.rs `side_ptr`). The owner's pointer is the side pointer of the reference it was reached
+through, an `Elem` for an element, or the local object; so `&(*p).f` for a `p` in an array is `p`'s slot address plus
+the offset, and `consistent_place`'s restriction goes (kept for `JS_OBJ_ADDR=0`). A part that is the owner's value
+itself (an enum kept as its payload alone, slab's `Occupied(t)`; a newtype kept as its field) is `SameAt(owner's
+pointer, offset, size)`. To the rest of the runtime they are a `FieldRef` and a `Cell`; `container_of` steps back to
+the owner's pointer. (The design had `$offs` tables on classes; offsets passed where the pointer is made need no
+table, and change nothing in programs that take no such address.)
+
+**What else it needed.**
+* References kept in a field of a local struct or tuple and read back (`max_by_key` keeps the best element in a
+  `KeyAndValue { key, value }`) are followed within the function (refaddr.rs `agg_fields`, cg.rs `field_ptrs`).
+* A closure made into a function pointer is a member of the pointer's group by a wrapper: when the group passes
+  pointers, the pointer is an arrow giving the closure their values (cg.rs `ClosureFnPointer`); such a group can't
+  return pointers. A member in pointer form only because of its group keeps no pointer of its own.
+* A pointer only compared with `==` needs no address for an object (`$peq` tells them apart), and a pointer read,
+  written or borrowed through needs none at all.
+* In std's own code (core, alloc, std, hashbrown: inlined into the program's functions or not, and expanded from
+  its macros, `thread_local!`), only an address used there itself counts: turned into a number, ordered,
+  `offset_from`, core's address methods. std passes and stores raw pointers everywhere, and following them changed
+  programs that take no address.
+* Two bugs in docs/REFERENCES.md's step 4: a closure called through `Fn*` (`rust-call`) gets its arguments as a tuple,
+  so its callers weren't recorded (refaddr.rs `flat_args`); and `Option<&Option<u32>>` is a class, not null-or-value
+  (cg.rs `ref_value`). And one in the optimizer: `x = new T(..); x.$v = y` became `x = y` for pointers too, whose
+  `$v` is another place (js.rs `init_blank`).
 
 ## Building it, step by step
 
-1. **Tests first** (`pending/addr_elems.rs`, `addr_fields.rs`, `addr_calls.rs`, with `objaddr.rs`). The probes above as `pending/` programs that must print what the native build prints, plus
-   `pending/loud/` programs for what stays refused. The existing tests and Lazuli's outputs must not change.
-2. **Stride and object elements** (runtime, plus the sizes at the address sites): the `as_ptr().add(i)` column above
-   comes right, for every element kind.
-3. **Field offsets**: the `fields` probe comes right for a struct that is a local.
-4. **Side pointers for references to objects** (refaddr.rs): the `&v[i]` column, the ordering probe, and slab's
-   `key_of` over its `Entry` objects; `consistent_place` relaxed for fields reached through pointers and indices.
-5. **Function pointers and `dyn` methods**: the groups above, for plain values and objects.
-6. **Loud where not followed**: the slot map, and its `pending/loud/` tests.
-7. The survey's two slab entries (`key_of_layout_optimizable`, `key_of_tagged`) and the ROADMAP item.
+1. **Tests first** (done 2026-11-28: `addr_elems.rs`, `addr_fields.rs`, `addr_calls.rs`, with `objaddr.rs`).
+2. **Stride and object elements** (done 2026-11-29): the `as_ptr().add(i)` column, for every element kind.
+3. **Field offsets** (done 2026-11-29): `SubField`, `SameAt`; `addr_fields.rs`.
+4. **Side pointers for references to objects** (done 2026-11-29): the `&v[i]` column, the ordering probe, slab's
+   `key_of` over its `Entry` objects (`addr_calls.rs`).
+5. **Function pointers and `dyn` methods** (done 2026-11-29): the groups, for plain values and objects.
+6. Loud where not followed: replaced by the slot map's answering (above); what stays silent is under "Left out".
+7. The survey's two slab entries and the ROADMAP item.
 
 Each step: the harness (all of tests/, programs/, jscrates/), `pending/`, port's tests, Lazuli's examples
 byte-for-byte, and the survey for the crates that take addresses (slab, once_cell, and the full survey at the end).
@@ -117,10 +141,13 @@ Step 4 costs what docs/REFERENCES.md's work costs: nothing for programs whose pl
 
 * **Growing arrays.** A `Vec`'s JS array grows in place, past the range reserved for it. Natively a reallocation moves
   the elements to a new address, and old pointers are dead. Here the array keeps its start, so addresses past the
-  reserved range could meet another allocation's. Reserving by capacity, and a new range when the array outgrows it
-  (its elements' addresses change, as natively), keeps them apart.
+  reserved range could meet another allocation's. Built: a range of twice the array's length when first placed (at
+  least 16 elements, rt.js `arraySpan`); an array that grows past that can share addresses with the next allocation.
+  A new range when it outgrows its own (its elements' addresses change, as natively) would close it.
 * **Moves.** An object moved to another slot (`swap`, `sort`) is at a new address natively. The slot rule gives that
-  (the address is the slot's), but the slot map could hold the old slot. It is used only to refuse, never to answer.
+  (the address is the slot's), but the slot map keeps the old slot until the new one is asked for: a bare reference to
+  the moved object asked first gets its old slot's address. An object moved out of an array (`pop`, `remove`) keeps
+  its last slot's address.
 * **Forms disagreeing across calls**: as for plain values, one plan for the whole program, and `$refPtr` checks
   while the work is in progress.
 

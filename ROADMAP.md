@@ -14,11 +14,10 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
 
 ## Correctness
 
-* **The address of an object that is an array's element, against the array's start** (`pending/objaddr.rs`): a
-  silent wrong answer. A reference to a struct or tuple element is the object itself, which doesn't know where it
-  sits, so `&v[1] as *const T as usize - v.as_ptr() as usize` is garbage instead of `size_of::<T>()`. slab's `key_of`
-  over a struct type would hit it (2 survey tests). Probably the same fix as for plain values (docs/REFERENCES.md,
-  built): a pointer beside the references whose address is used.
+* **Addresses inside arrays and structs, the cases left** (docs/ADDRESSES.md, "Left out" and "Risks"): a bare
+  reference to an array's element that the analysis didn't follow (exports, JS imports, references stored in memory)
+  still gets the object's own address, silently; and a `Vec` that grows past its first address range can share
+  addresses with the next allocation.
 
 * **`Box<String>::clone()`** compiles to `undefined.$v = $owned(..)` and throws (`Box::new(String::from("hi")).clone()`).
 

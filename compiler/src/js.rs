@@ -1036,7 +1036,9 @@ fn init_blank(f: &mut Func) -> bool {
     for bl in f.blocks.iter_mut() {
         let mut i = 0;
         while i < bl.s.len() {
-            let S::Assign(E::Var(x), E::New(..)) = &bl.s[i] else { i += 1; continue };
+            // (a fresh object, not a pointer whose `$v` is another place's: `new SameAt(p, ..).$v = y` writes to p's)
+            let S::Assign(E::Var(x), E::New(c, _)) = &bl.s[i] else { i += 1; continue };
+            if matches!(c.as_str(), "Elem" | "FieldRef" | "SubField" | "SameAt" | "Off" | "OffField" | "PunPtr" | "Pun" | "BlkPtr" | "ArrWin" | "Addr" | "ZstAddr") { i += 1; continue }
             let x = *x;
             let Some(j) = (i + 1..bl.s.len()).find(|j| suses(&bl.s[*j], x) > 0 || sdef(&bl.s[*j]) == Some(x)) else { i += 1; continue };
             let y = match &bl.s[j] { S::Expr(E::Call(g, args)) if **g == glob("$setArr") && (args[0] == E::Var(x) || args[0] == call("$arr", vec![E::Var(x)])) => args[1].clone(), S::Assign(E::Mem(o, v), y) if v == "$v" && **o == E::Var(x) => y.clone(), _ => { i += 1; continue } };
