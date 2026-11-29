@@ -933,7 +933,12 @@ export class Text extends Vec {
   constructor(js, cap = 0) { super(null, 0); this.js = js; this._b = null; this._n = -1; this.cap = cap; }
   // a literal fmt::Arguments is its &str (a Text); in templates and concatenation it reads as its text
   toString() { return $str(this); }
-  get b() { return this._b !== null ? this._b : (this._b = encode(this.js)); }
+  // (with capacity reserved beyond the text, the bytes are made once at that capacity and the String becomes a byte
+  // vector: a pointer taken now still points into the buffer it keeps)
+  get b() {
+    if (this._b === null) { const e = encode(this.js); if (this.cap > e.length) { const r = new Uint8Array(this.cap); r.set(e); this._n = e.length; this._b = r; this.js = null; } else this._b = e; }
+    return this._b;
+  }
   set b(x) { this._b = x; this.js = null; }
   get len() { return this._n >= 0 ? this._n : (this._n = this._b !== null ? this._b.length : utf8Length(this.js)); }
   set len(n) {
@@ -944,6 +949,8 @@ export class Text extends Vec {
   mut() {
     if (this.js !== null) {
       let b = this.b;
+      // (the bytes made at the capacity reserved: a byte vector already, its length kept)
+      if (this.js === null) return this;
       this._n = b.length;
       if (this.cap > b.length) { const r = new Uint8Array(this.cap); r.set(b); b = r; }
       this._b = b;

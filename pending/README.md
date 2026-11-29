@@ -25,7 +25,6 @@ Each was written from its row of docs/TORTURE.md, Miri-clean on i686, and is unc
 * **Pointers through map_addr.** `t24_tagged_ptrs`: a field write through a `map_addr`'d pointer is lost (**silent**),
   a tagged element pointer untagged later can't be read, `offset_from` after `map_addr`, `NonNull::addr`/`map_addr`
   refused.
-* **Strings.** `t37_strforms`: a pointer from `as_mut_vec().as_ptr()` after `reserve` reads stale bytes (**silent**).
 * **Unions and transmutes.** `t08_unions`: a whole-array write to a union field emits invalid JS, a union with a
   struct member loses punning (**silent**), a u128 union fails, an f32 signaling NaN in a union is quieted.
   `t09_nullable_niches`, `t10_nested_options` (**silent**: `[Option<Option<Tri>>; 3]` as bytes), `t13_numeric_enums`
@@ -40,4 +39,4 @@ Each was written from its row of docs/TORTURE.md, Miri-clean on i686, and is unc
   differ, neither of which std promises.
 
 Fixed by these tests: BTreeMap's mutable iterators (`t28`), `ptr::read` of an element (A6), one type with two
-instances of a generic trait sharing a vtable (`t21`), NaN constants' sign and payload (`t17`), `{}` of a `&mut` to a number printing `[object Object]` (`t04`), unsigned-repr enums in signed arrays, 64- and 128-bit-repr enums' casts, arrays of structs as bytes, `read_unaligned` of a struct (`tests/enumrepr.rs`), `realloc` of a block of structs, a sort over an `alloc`ed `[u64]`, `NonNull::dangling()` in a generic fn (`t01`, `tests/rawblocks.rs`), a whole local written through a pointer (`tests/wholewrite.rs`), `swap` on a `[[u8; 4]]` view of `[u32]` (`t07`).
+instances of a generic trait sharing a vtable (`t21`), NaN constants' sign and payload (`t17`), `{}` of a `&mut` to a number printing `[object Object]` (`t04`), unsigned-repr enums in signed arrays, 64- and 128-bit-repr enums' casts, arrays of structs as bytes, `read_unaligned` of a struct (`tests/enumrepr.rs`), `realloc` of a block of structs, a sort over an `alloc`ed `[u64]`, `NonNull::dangling()` in a generic fn (`t01`, `tests/rawblocks.rs`), a whole local written through a pointer (`tests/wholewrite.rs`), `swap` on a `[[u8; 4]]` view of `[u32]` (`t07`), a String's pointer after `reserve` (`t37`).
