@@ -1231,10 +1231,23 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                 let (p, r) = &**a;
                 let dt = p.ty(&self.body.local_decls, self.cx.tcx).ty;
                 if let Rvalue::Discriminant(q) = r { let t = q.ty(&self.body.local_decls, self.cx.tcx).ty; if p.projection.is_empty() && t.is_enum() { self.discr_of.insert(p.local, t); } }
-                if let (true, Some(&side), Rvalue::Ref(_, _, q)) = (p.projection.is_empty(), self.addr_of.get(&p.local), r) {
-                    let inner = dt.builtin_deref(true).unwrap();
-                    let raw = Ty::new_imm_ptr(self.cx.tcx, inner);
-                    let ptr = self.address(q, raw)?;
+                // a reference that keeps its pointer beside its value (`side_pointers`): the pointer, from where it comes
+                if let (true, Some(&side)) = (p.projection.is_empty(), self.addr_of.get(&p.local)) {
+                    let from = |l: Local| self.addr_of.get(&l).map(|v| E::Var(*v));
+                    let ptr = match r {
+                        // `&*m`: m's
+                        Rvalue::Ref(_, _, q) if q.projection.len() == 1 && matches!(q.projection[0], ProjectionElem::Deref) && from(q.local).is_some() => from(q.local),
+                        Rvalue::Ref(_, _, q) => { let inner = dt.builtin_deref(true).ok_or("a reference's pointee")?; Some(self.address(q, Ty::new_imm_ptr(self.cx.tcx, inner))?) }
+                        // a copy, or an Option's payload: that local's; `const None`: none
+                        Rvalue::Use(Operand::Copy(q) | Operand::Move(q), _) => from(q.local),
+                        Rvalue::Use(Operand::Constant(c), _) if is_null_const(self.cx, c) => Some(E::Null),
+                        // `Some(m)`: m's; `None`: none
+                        Rvalue::Aggregate(_, ops) if ops.len() == 1 => match &ops[rustc_abi::FieldIdx::from_usize(0)] { Operand::Copy(q) | Operand::Move(q) if q.projection.is_empty() => from(q.local), _ => None },
+                        Rvalue::Aggregate(_, ops) if ops.is_empty() => Some(E::Null),
+                        _ => None,
+                    };
+                    // (side_pointers chose it only where every assignment gives one)
+                    let ptr = ptr.ok_or("a reference's pointer: none here (refaddr)")?;
                     self.cur.push(S::Assign(E::Var(side), ptr));
                 }
                 let v = self.rvalue(r, dt)?;
@@ -1639,7 +1652,7 @@ fn analyze<'tcx>(f: &mut F<'_, 'tcx>) {
     for (l, d) in body.local_decls.iter_enumerated() {
         if let ty::Tuple(ts) = d.ty.kind() { if ts.len() == 2 && ts[1].is_bool() && matches!(f.k(ts[0]), Kind::Num(..) | Kind::Big(..)) && l.as_usize() > body.arg_count { pair_ok.insert(l); } }
     }
-    struct Vis<'x, 'a, 'tcx> { f: &'x F<'a, 'tcx>, body: &'x Body<'tcx>, cells: FxHashSet<Local>, pair_bad: FxHashSet<Local>, raw_defs: FxHashMap<Local, bool> }
+    struct Vis<'x, 'a, 'tcx> { f: &'x F<'a, 'tcx>, body: &'x Body<'tcx>, cells: FxHashSet<Local>, pair_bad: FxHashSet<Local>, raw_defs: FxHashMap<Local, bool>, sided: &'x FxHashSet<Local> }
     impl<'x, 'a, 'tcx> Vis<'x, 'a, 'tcx> {
         fn borrowed(&mut self, p: &Place<'tcx>, target: Ty<'tcx>) {
             let cx = self.f.cx;
@@ -1666,6 +1679,9 @@ fn analyze<'tcx>(f: &mut F<'_, 'tcx>) {
     impl<'x, 'a, 'tcx> mir::visit::Visitor<'tcx> for Vis<'x, 'a, 'tcx> {
         fn visit_assign(&mut self, p: &Place<'tcx>, r: &Rvalue<'tcx>, l: Location) {
             let dt = p.ty(&self.body.local_decls, self.f.cx.tcx).ty;
+            // (a reference that keeps its pointer beside it, `side_pointers`, points at its place, which must then be a
+            // cell for the pointer to be that place's: seen here as the raw pointer it is)
+            let dt = if p.projection.is_empty() && self.sided.contains(&p.local) { dt.builtin_deref(true).map_or(dt, |i| Ty::new_imm_ptr(self.f.cx.tcx, i)) } else { dt };
             match r { Rvalue::Ref(_, _, q) | Rvalue::RawPtr(_, q) => self.borrowed(q, dt), _ => {} }
             if p.projection.is_empty() {
                 let cx = self.f.cx;
@@ -1698,31 +1714,96 @@ fn analyze<'tcx>(f: &mut F<'_, 'tcx>) {
         }
     }
     use mir::visit::Visitor;
-    let mut v = Vis { f, body: &body, cells: Default::default(), pair_bad: Default::default(), raw_defs: Default::default() };
+    let sided = side_pointers(cx, &body);
+    let mut v = Vis { f, body: &body, cells: Default::default(), pair_bad: Default::default(), raw_defs: Default::default(), sided: &sided };
     v.visit_body(&body);
     let (cells, bad, raw) = (v.cells, v.pair_bad, v.raw_defs);
     for l in cells { if let Some(x) = f.loc[l.as_usize()] { f.f.vars[x].cell = true } }
     for l in pair_ok { if !bad.contains(&l) && l.as_usize() != 0 { let (x, y) = (f.tmp(), f.tmp()); f.split.insert(l, (x, y)); } }
     for (l, ok) in raw { if ok && l.as_usize() > body.arg_count { f.bare.insert(l); } }
-    // references kept as values whose address is needed: made only by `&place`, and cast to a raw pointer
-    let mut defs: FxHashMap<Local, bool> = Default::default();
-    let mut wanted: FxHashSet<Local> = Default::default();
-    let is_refval = |l: Local| matches!(cx.kind(body.local_decls[l].ty), Kind::RefVal(_));
+    for l in sided { if f.loc[l.as_usize()].is_some() { let v = f.tmp(); f.addr_of.insert(l, v); } }
+    let _ = cx;
+}
+/// References to plain values (rep.rs `RefVal`), and `Option`s of them, that keep a pointer beside their value
+/// (`F::addr_of`), within one function (docs/REFERENCES.md, step 3): from where the program takes such a reference's
+/// address, back along copies, reborrows, `Some(r)` and reading an `Option`'s payload, to where it was made. A local
+/// keeps one only if every assignment to it can give one (a place, another such local, `None`); the others stay as
+/// before, where an address taken is refused loudly. `JS_REF_ADDR=0`: only a reference made by `&place` and turned
+/// into a raw pointer, as before.
+fn side_pointers<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> FxHashSet<Local> {
+    let tcx = cx.tcx;
+    let full = std::env::var("JS_REF_ADDR").map_or(true, |v| v != "0");
+    let refval = |t: Ty<'tcx>| matches!(cx.kind(t), Kind::RefVal(_));
+    let opt_ref = |t: Ty<'tcx>| full && matches!(t.kind(), ty::Adt(a, args) if tcx.is_lang_item(a.did(), rustc_attr_ir::LangItem::Option) && args.types().next().is_some_and(|x| refval(x)));
+    let refish = |l: Local| { let t = body.local_decls[l].ty; refval(t) || opt_ref(t) };
+    enum Def { Root, From(Local), Null, Other }
+    let mut defs: FxHashMap<Local, Vec<Def>> = Default::default();
+    let mut seeds: FxHashSet<Local> = Default::default();
+    // (a parameter's comes from its caller: step 4)
+    for i in 1..=body.arg_count { let l = Local::from_usize(i); if refish(l) { defs.entry(l).or_default().push(Def::Other) } }
+    let whole = |o: &Operand<'tcx>| match o { Operand::Copy(q) | Operand::Move(q) if q.projection.is_empty() => Some(q.local), _ => None };
     for bl in body.basic_blocks.iter() {
         for st in &bl.statements {
             let StatementKind::Assign(a) = &st.kind else { continue };
             let (p, r) = &**a;
-            if p.projection.is_empty() && is_refval(p.local) { let e = defs.entry(p.local).or_insert(true); *e &= matches!(r, Rvalue::Ref(..)); }
             match r {
-                Rvalue::Cast(_, Operand::Copy(q) | Operand::Move(q), to) if q.projection.is_empty() && is_refval(q.local) && to.is_raw_ptr() => { wanted.insert(q.local); }
-                Rvalue::RawPtr(_, q) if q.projection.len() == 1 && matches!(q.projection[0], ProjectionElem::Deref) && is_refval(q.local) => { wanted.insert(q.local); }
+                Rvalue::Cast(_, o, to) if to.is_raw_ptr() => if let Some(q) = whole(o) { if refval(body.local_decls[q].ty) { seeds.insert(q); } },
+                Rvalue::RawPtr(_, q) if q.projection.len() == 1 && matches!(q.projection[0], ProjectionElem::Deref) && refval(body.local_decls[q.local].ty) => { seeds.insert(q.local); }
                 _ => {}
             }
+            if !(p.projection.is_empty() && refish(p.local)) { continue }
+            let d = match r {
+                Rvalue::Ref(_, _, q) => match q.projection.iter().position(|e| matches!(e, ProjectionElem::Deref)) {
+                    None => Def::Root,
+                    Some(0) if refish(q.local) => if full && q.projection.len() == 1 { Def::From(q.local) } else { Def::Other },
+                    // through a pointer that is one already (`&mut`, raw, a reference to an object)
+                    Some(0) => Def::Root,
+                    Some(_) => Def::Other,
+                },
+                _ if !full => Def::Other,
+                Rvalue::Use(o, _) => match o {
+                    // `const None` (an Option<&T>'s None is its null pointer; a constant `Some(&x)` is not)
+                    Operand::Constant(c) if opt_ref(body.local_decls[p.local].ty) && is_null_const(cx, c) => Def::Null,
+                    Operand::Copy(q) | Operand::Move(q) if q.projection.is_empty() && refish(q.local) => Def::From(q.local),
+                    // an Option's payload: `(o as Some).0`
+                    Operand::Copy(q) | Operand::Move(q) if q.projection.len() == 2 && matches!(q.projection[0], ProjectionElem::Downcast(..)) && matches!(q.projection[1], ProjectionElem::Field(f, _) if f.as_usize() == 0) && opt_ref(body.local_decls[q.local].ty) => Def::From(q.local),
+                    _ => Def::Other,
+                },
+                Rvalue::Aggregate(k, ops) if opt_ref(body.local_decls[p.local].ty) => match (&**k, ops.len()) {
+                    (mir::AggregateKind::Adt(..), 0) => Def::Null,
+                    (mir::AggregateKind::Adt(..), 1) => match whole(&ops[rustc_abi::FieldIdx::from_usize(0)]) { Some(b) if refish(b) => Def::From(b), _ => Def::Other },
+                    _ => Def::Other,
+                },
+                _ => Def::Other,
+            };
+            defs.entry(p.local).or_default().push(d);
         }
-        if let Some(t) = &bl.terminator { if let TerminatorKind::Call { destination, .. } = &t.kind { if destination.projection.is_empty() { defs.insert(destination.local, false); } } }
+        if let TerminatorKind::Call { destination, .. } = &bl.terminator().kind { if destination.projection.is_empty() && refish(destination.local) { defs.entry(destination.local).or_default().push(Def::Other) } }
     }
-    for l in wanted { if l.as_usize() > body.arg_count && defs.get(&l) == Some(&true) && f.loc[l.as_usize()].is_some() { let v = f.tmp(); f.addr_of.insert(l, v); } }
-    let _ = cx;
+    // what the seeds need, back along `From`
+    let mut need: FxHashSet<Local> = Default::default();
+    let mut todo: Vec<Local> = seeds.into_iter().collect();
+    while let Some(l) = todo.pop() {
+        if !need.insert(l) { continue }
+        for d in defs.get(&l).map(|v| v.as_slice()).unwrap_or(&[]) { if let Def::From(m) = d { todo.push(*m) } }
+    }
+    // and of that, what can have it: every assignment gives one
+    loop {
+        let bad: Vec<Local> = need.iter().copied().filter(|l| match defs.get(l) {
+            Some(ds) if !ds.is_empty() => ds.iter().any(|d| match d { Def::Root | Def::Null => false, Def::From(m) => !need.contains(m), Def::Other => true }),
+            _ => true,
+        }).collect();
+        if bad.is_empty() { break }
+        for l in bad { need.remove(&l); }
+    }
+    need
+}
+/// A constant that is all zero bits: `None` of an `Option<&T>`
+fn is_null_const<'tcx>(cx: &Cx<'tcx>, c: &mir::ConstOperand<'tcx>) -> bool {
+    match c.const_.eval(cx.tcx, cx.env, c.span) {
+        Ok(mir::ConstValue::Scalar(mir::interpret::Scalar::Int(i))) => i.is_null(),
+        _ => false,
+    }
 }
 /// For each whole local read at a location: is it unused afterwards (and never borrowed)?
 fn dead_after<'tcx>(body: &Body<'tcx>) -> FxHashSet<(Location, Local)> {

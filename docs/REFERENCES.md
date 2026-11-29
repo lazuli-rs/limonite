@@ -117,7 +117,11 @@ the full survey and Lazuli's checks.
    * Lazuli: the counter and TodoMVC report only `slice_contains`; signals-js reports 6 seeds in its dev exports
      (DevTools support), reaching 144 functions, 15 of them "can't" (closures called through vtables), which
      fail loudly today if those addresses are compared.
-3. **`Option<&T>` as a node, then locals in pointer form within one function**, replacing `addr_of`'s side variables with the general rule. The
+3. **`Option<&T>` as a node, then locals in pointer form within one function** (done 2026-11-28, cg.rs
+   `side_pointers`: as `addr_of` did, a reference keeps a pointer *beside* its value rather than in place of it, so
+   every other use of the value is as it was; from where an address is taken back along copies, reborrows, `Some`,
+   `None` (also as a null constant) and an Option's payload; a place borrowed so becomes a cell, one address for every
+   borrow. `tests/refaddr_local.rs` passes; Lazuli's output is unchanged), replacing `addr_of`'s side variables with the general rule. The
    single-function cases pass; the rest is unchanged.
 4. **Signatures and call sites**: pointer-form parameters and returns, and the adaptation at each call. slab's and
    once_cell's tests pass.
