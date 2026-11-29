@@ -683,8 +683,10 @@ fn compile_pass<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crate:
         extra.push(("$formatter".into(), format!("const $formatter = (buf, flags, width, precision) => new {}({});\n", cx.class(t), args.join(", "))));
         // format_args! the optimizer did not turn into a template (JS_NOOPT, JS_SKIP): its pieces at run time
         // (a width or precision `"@k"` is argument k's value: Argument::from_usize is the number itself)
-        extra.push(("$args".into(), "const $args = (ps, a) => {\n  const n = (x) => (typeof x === \"string\" ? a[x.slice(1)] : x);\n  return ps.map((p) => (typeof p === \"string\" ? p : Array.isArray(p) ? $show(a[p[0]].v, a[p[0]].f, p[1], n(p[2]), n(p[3])) : $show(a[p].v, a[p].f))).join(\"\");\n};\n".into()));
-        extra.push(("$show".into(), "const $show = (v, f, flags = 0x60000020, width = 0, precision = 0) => {\n  const p = { s: \"\" };\n  if (f(v, $formatter(new Dyn(p, $sink), flags, width, precision)) === 1) $fmtFailed();\n  return p.s;\n};\n".into()));
+        // (piece after piece, as `$f` does: a Display's Err stops it, with the text before it, rt.js)
+        extra.push(("$args".into(), "const $args = (ps, a) => {\n  const n = (x) => (typeof x === \"string\" ? a[x.slice(1)] : x);\n  const strs = [\"\"], vals = [];\n  for (const p of ps) {\n    if (typeof p === \"string\") strs[strs.length - 1] += p;\n    else { vals.push(Array.isArray(p) ? $show(a[p[0]].v, a[p[0]].f, p[1], n(p[2]), n(p[3])) : $show(a[p].v, a[p].f)); strs.push(\"\"); }\n  }\n  return $f(strs, ...vals);\n};\n".into()));
+        // a Display's Err: what it wrote, as a stop for `$f` (rt.js `$fmtStop`); after one, nothing more is formatted
+        extra.push(("$show".into(), "const $show = (v, f, flags = 0x60000020, width = 0, precision = 0) => {\n  if ($fmtSkipping()) return \"\";\n  const p = { s: \"\" };\n  if (f(v, $formatter(new Dyn(p, $sink), flags, width, precision)) === 1) return $fmtStop(p.s);\n  return p.s;\n};\n".into()));
     }
     if let Some(t) = *cx.loc_ty.borrow() {
         extra.push(("$mkLoc".into(), format!("const $mkLoc = (s) => {{\n  const m = /^(.*):(\\d+):(\\d+)$/.exec(s);\n  return new {}($s(m[1]), Number(m[2]), Number(m[3]));\n}};\n", cx.class(t))));

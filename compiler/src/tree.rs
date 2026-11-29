@@ -584,6 +584,14 @@ fn prec(e: &E) -> u8 {
 pub struct Pr<'a> { pub names: &'a dyn Fn(V) -> String, pub cell: &'a dyn Fn(V) -> bool }
 impl Pr<'_> {
     fn p(&self, e: &E, min: u8) -> String { let s = self.e(e); if prec(e) < min { format!("({s})") } else { s } }
+    /// A template's text, between backticks (also the tagged `$f` one)
+    fn backticks(&self, ps: &[Part]) -> String {
+        let mut o = String::from("`");
+        for p in ps {
+            match p { Part::Lit(l) => for c in l.chars() { match c { '`' => o += "\\`", '\\' => o += "\\\\", '$' => o += "\\$", '\r' => o += "\\r", '\n' => o += "\\n", '\0' => o += "\\x00", c => o.push(c) } }, Part::Ex(x) => o += &format!("${{{}}}", self.e(x)) }
+        }
+        o + "`"
+    }
     fn args(&self, a: &[E]) -> String { a.iter().map(|x| self.p(x, 2)).collect::<Vec<_>>().join(", ") }
     pub fn e(&self, e: &E) -> String {
         match e {
@@ -594,6 +602,8 @@ impl Pr<'_> {
             E::Call(f, a) if **f == glob("$postinc") => format!("{}++", self.p(&a[0], 18)),
             E::Call(f, a) if **f == glob("$await") => format!("await {}", self.p(&a[0], 15)),
             // the try around formatting (shims.rs, Arguments::new) runs its argument inside: `$fmtTry(() => x)`
+            // (formatting that may fail, as a template: tagged `$f`, which stops at a Display's Err, rt.js)
+            E::Call(f, a) if **f == E::Glob("$fmtTry".into()) && a.len() == 1 && matches!(a[0], E::Tmpl(_)) => { let E::Tmpl(ps) = &a[0] else { unreachable!() }; format!("$f{}", self.backticks(ps)) }
             E::Call(f, a) if **f == E::Glob("$fmtTry".into()) && a.len() == 1 => format!("$fmtTry(() => {})", self.p(&a[0], 2)),
             E::Call(f, a) => format!("{}({})", self.p(f, 18), self.args(a)),
             E::New(c, a) => format!("new {c}({})", self.args(a)),
@@ -618,11 +628,7 @@ impl Pr<'_> {
             E::Tmpl(ps) => {
                 if let [Part::Ex(x)] = ps.as_slice() { return match x { E::FmtNow(FmtKind::Plain, x) => format!("String({})", self.p(x, 2)), x => self.p(x, 2) } }
                 if ps.iter().all(|p| matches!(p, Part::Lit(_))) { return escape(&ps.iter().map(|p| match p { Part::Lit(l) => l.as_str(), _ => "" }).collect::<String>()) }
-                let mut o = String::from("`");
-                for p in ps {
-                    match p { Part::Lit(l) => for c in l.chars() { match c { '`' => o += "\\`", '\\' => o += "\\\\", '$' => o += "\\$", '\r' => o += "\\r", '\n' => o += "\\n", '\0' => o += "\\x00", c => o.push(c) } }, Part::Ex(x) => o += &format!("${{{}}}", self.e(x)) }
-                }
-                o + "`"
+                self.backticks(ps)
             }
             E::Fmt(ps, a) => {
                 let ps: Vec<String> = ps.iter().map(|p| match p { Piece::Lit(l) => escape(l), Piece::Arg { index, spec } => match spec { None => index.to_string(),

@@ -327,9 +327,9 @@ pub fn shim<'tcx>(f: &mut F<'_, 'tcx>, key: &'static str, inst: Instance<'tcx>, 
         }
         "core::fmt::rt::Argument::from_usize" => x(0),
         "core::fmt::Arguments::new" => match x(0) {
-            // formatted inside `$fmtTry` (printed `$fmtTry(() => ..)`, tree.rs): a Display that returns Err stops the
-            // formatting, and the Arguments become `$fmtFail`, which core::fmt::write gives back as Err wherever the
-            // Arguments went (js.rs `simp` drops the try where nothing in it can fail)
+            // formatted inside `$fmtTry` (printed as the template tagged `$f`, tree.rs): a Display that returns Err stops
+            // the formatting, and the Arguments become a failure with the text before it, which core::fmt::write writes
+            // and gives back as Err (rt.js `$f`, `$fmtTo`; js.rs `simp` drops the try where nothing in it can fail)
             E::Glob(g) => {
                 let by = cx.byte_data(&g).ok_or("format template")?;
                 let ps = decode_template(&by)?;
@@ -349,12 +349,10 @@ pub fn shim<'tcx>(f: &mut F<'_, 'tcx>, key: &'static str, inst: Instance<'tcx>, 
         "alloc::fmt::format" | "alloc::fmt::format::format_inner" => call("$string", vec![x(0)]),
         "core::fmt::write" => {
             let m = fmt_trait(cx.tcx, "Write").and_then(|t| cx.tcx.associated_items(t).in_definition_order().find(|i| i.name().as_str() == "write_str").map(|i| i.def_id)).ok_or("fmt::Write")?;
-            let o = stable(f, x(0));
-            // Arguments whose formatting failed (`$fmtFail`, see Arguments::new): write returns that Err
+            // Arguments whose formatting failed (see Arguments::new): write writes the text before the failure, then
+            // returns Err, as core::fmt::write does (rt.js `$fmtTo`)
             let Kind::EnumNum = cx.kind(dt) else { return Err(format!("fmt::Result as {:?}", cx.kind(dt))) };
-            let t = f.tmp();
-            f.cur.push(S::Assign(E::Var(t), x(1)));
-            E::Cond(b(E::Bin("===", b(E::Var(t)), b(glob("$fmtFail")))), b(cx.discr(dt, rustc_abi::VariantIdx::from_usize(1))), b(E::Call(b(E::Mem(b(mem(o.clone(), "vt")), cx.method(m))), vec![mem(o, "p"), call("$text", vec![E::Var(t)])])))
+            call("$fmtTo", vec![x(0), E::Str(cx.method(m)), x(1), cx.discr(dt, rustc_abi::VariantIdx::from_usize(1))])
         }
         "<str as PartialEq>::eq" | "<alloc::string::String as PartialEq>::eq" => { if matches!(cx.kind(a[1].1), Kind::Slice(_)) || matches!(cx.kind(a[1].1), Kind::Ref(_)) { call("$streq", vec![x(0), x(1)]) } else { return Ok(None) } }
         // ------------------------------------------------ panics

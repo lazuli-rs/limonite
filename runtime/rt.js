@@ -932,9 +932,9 @@ const encode = (s) => {
   for (let i = 0; i < n; i++) { const c = s.charCodeAt(i); if (c > 127) return enc.encode(s); b[i] = c; }
   return b;
 };
-export const $string = (s) => new Text(typeof s === "string" ? s : s === $fmtFail ? $fmtFailed() : $str(s));
+export const $string = (s) => new Text(typeof s === "string" ? s : s instanceof FmtFail ? $fmtFailed() : $str(s));
 // fmt::Arguments::as_str: the &'static str of a literal, None for formatted text
-export const $argsStr = (a) => (typeof a === "string" || a === $fmtFail ? null : a);
+export const $argsStr = (a) => (typeof a === "string" || a instanceof FmtFail ? null : a);
 export const $stringFrom = (s) => new Text(s.isWellFormed() ? s : s.toWellFormed()); // from JS, which allows lone surrogates
 export const $owned = (s) => (s instanceof Text && s.js !== null ? new Text(s.js) : new Vec(s.b.slice(s.o, s.o + s.len), s.len));
 export const $reserve = (v, n) => (v instanceof Text ? v.reserveText(n) : v.reserve(v.len, n));
@@ -1103,10 +1103,12 @@ export function $fixed(x, d) {
 // ---- output, panics
 let line = "", sink = null; // the test runner collects a test's output in `sink`
 const out = (s) => (sink ? sink.push(s) : console.log(s)), err = (s) => (sink ? sink.push(s) : console.error(s));
-export function $print(s) { if (s === $fmtFail) printFailed(); line += s; const i = line.lastIndexOf("\n"); if (i >= 0) { out(line.slice(0, i)); line = line.slice(i + 1); } }
-export function $println(s) { if (s === $fmtFail) printFailed(); if (line === "") out(String(s)); else $print(s + "\n"); }
+// (print! of Arguments whose formatting failed: what std's line-buffered stdout had flushed, the text up to the last
+// newline before the failure, then std's panic; stderr is unbuffered, so all of it)
+export function $print(s) { if (s instanceof FmtFail) { const i = s.part.lastIndexOf("\n"); if (i >= 0) $print(s.part.slice(0, i + 1)); printFailed(); } line += s; const i = line.lastIndexOf("\n"); if (i >= 0) { out(line.slice(0, i)); line = line.slice(i + 1); } }
+export function $println(s) { if (s instanceof FmtFail) $print(s); if (line === "") out(String(s)); else $print(s + "\n"); }
 let eline = "";
-export function $eprint(s) { if (s === $fmtFail) printFailed(); eline += s; const i = eline.lastIndexOf("\n"); if (i >= 0) { err(eline.slice(0, i)); eline = eline.slice(i + 1); } }
+export function $eprint(s) { if (s instanceof FmtFail) { if (s.part) $eprint(s.part); printFailed(); } eline += s; const i = eline.lastIndexOf("\n"); if (i >= 0) { err(eline.slice(0, i)); eline = eline.slice(i + 1); } }
 // bytes written to std's stdout/stderr, decoded as UTF-8 a piece at a time
 const utf8 = { out: new TextDecoder(), err: new TextDecoder() };
 export function $writeOut(s) { $print(utf8.out.decode(s.b.subarray(s.o, s.o + s.len), { stream: true })); }
@@ -1116,10 +1118,33 @@ export class RustPanic extends Error {}
 // it is the panic std has for it
 class FmtErr extends RustPanic {}
 export function $fmtFailed() { throw new FmtErr("panicked at library/alloc/src/fmt.rs:658:14:\na formatting trait implementation returned an error when the underlying stream did not: Error"); }
-// fmt::Arguments whose formatting failed: core::fmt::write gives Err for them; anything that takes their text panics
-class FmtFail { toString() { $fmtFailed(); } }
-export const $fmtFail = new FmtFail();
+// fmt::Arguments whose formatting failed, with the text written before the failure (`part`): core::fmt::write writes
+// that, then gives Err ($fmtTo); anything that takes their text as a whole panics
+class FmtFail { constructor(part) { this.part = part; } toString() { $fmtFailed(); } }
+export const $fmtFail = new FmtFail("");
 export function $fmtTry(f) { try { return f(); } catch (e) { if (e instanceof FmtErr) return $fmtFail; throw e; } }
+// Formatting as core::fmt::write does it, piece after piece: a Display that returns Err ($show gives `$fmtStop` of
+// what it wrote) stops it, the arguments after it aren't formatted (their Display isn't called: `fmtSkip`), and the
+// result is the failure with the text before it. `$f` is the tag of the template the Arguments are printed as.
+class FmtStop { constructor(part) { this.part = part; } toString() { fmtSkip = false; $fmtFailed(); } }
+let fmtSkip = false;
+export const $fmtSkipping = () => fmtSkip;
+export const $fmtStop = (part) => { fmtSkip = true; return new FmtStop(part); };
+export function $f(strings, ...vals) {
+  let s = strings[0];
+  for (let i = 0; i < vals.length; i++) {
+    const v = vals[i];
+    if (v instanceof FmtStop) { fmtSkip = false; return new FmtFail(s + v.part); }
+    s += String(v) + strings[i + 1];
+  }
+  return s;
+}
+// core::fmt::write(out, args): the text into `out` with its `write_str` (`m`), Ok; for Arguments whose formatting
+// failed, the text before the failure, and `err`
+export function $fmtTo(out, m, t, err) {
+  if (t instanceof FmtFail) { if (t.part !== "") out.vt[m](out.p, $text(t.part)); return err; }
+  return out.vt[m](out.p, $text(t));
+}
 // print! and eprint! of Arguments whose formatting failed: std's panic for it
 const printFailed = () => $panic("a formatting trait implementation returned an error when the underlying stream did not", "library/core/src/io/write.rs:411:17");
 const capacityOverflow = () => $panic("capacity overflow", "library/alloc/src/raw_vec/mod.rs:29:5");

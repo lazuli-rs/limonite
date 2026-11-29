@@ -22,11 +22,6 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
 * **Unwinding** (decided 2026-11-29: not supported): the survey's tests that need it are rewritten to run under abort
   where they test something (docs/TEST-CORPUS.md, survey/rewrites: 11 tests, 30 rewrites); the rest check state
   after a caught panic, or need threads.
-* **Text before a formatting error:** when a `Display` returns `Err`, `write!` returns the Err, but the text written
-  before it isn't kept (natively, a `String` has it; `println!` has printed it). The Arguments are formatted as one
-  JS template, which a failure abandons with nothing to say how far it got; keeping the text would cost either code
-  at every `format!` site or formatting part of it again on failure. Only a `Display` that breaks its contract hits
-  it (fmt's docs: return `Err` only when the writer underneath does, and a `String` never fails), so it waits.
 * **Not run yet:** the torture tests and gates 3 and 4 of docs/DESIGN.md; the optimizer passes are tested by programs,
   not proven or fuzzed.
 
