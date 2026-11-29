@@ -71,6 +71,9 @@ pub struct Defs<'tcx> {
     pub gargs: Vec<(Group<'tcx>, usize, Arg)>,
     /// local structs and tuples whose fields hold such references: where each field's value comes from
     pub fields: FxHashMap<(Local, rustc_abi::FieldIdx), Vec<FDef>>,
+    /// raw pointers to a field (`&raw const (*r).f`), whose address is used: made as a `SubField` of the owner's
+    /// pointer (cg.rs `side_ptr`), so their address is the owner's plus the field's offset
+    pub raw_fields: FxHashSet<Local>,
     /// tuples built once from their elements (`_t = (a, b)`): what each element is. A `rust-call` call (a closure
     /// called through `Fn*`) passes its arguments as one tuple, which the callee receives untupled.
     pub tuples: FxHashMap<Local, Vec<Src>>,
@@ -131,7 +134,9 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
     let ty = |l: Local| body.local_decls[l].ty;
     let rf = |l: Local| refish(cx, ty(l));
     let whole = |o: &Operand<'tcx>| match o { Operand::Copy(q) | Operand::Move(q) if q.projection.is_empty() => Some(q.local), _ => None };
-    let mut out = Defs { seeds: Default::default(), defs: Default::default(), args: vec![], gargs: vec![], fields: Default::default(), tuples: Default::default() };
+    let mut out = Defs { seeds: Default::default(), defs: Default::default(), args: vec![], gargs: vec![], fields: Default::default(), raw_fields: Default::default(), tuples: Default::default() };
+    // (a raw pointer to a field, and the reference its owner is reached through, if any)
+    let mut raw_candidates: Vec<(Local, Option<Local>)> = vec![];
     let aggs = if full { agg_fields(cx, body) } else { Default::default() };
     // tuples built once, from their elements (a second assignment, or one in pieces, makes the tuple unknown)
     let mut twice: FxHashSet<Local> = Default::default();
@@ -166,14 +171,22 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
             };
             if let Some(q) = made { if p.projection.is_empty() && full { candidates.push((q, p.local)) } else { out.seeds.insert(q); } }
             if let Some(fs) = aggs.get(&p.local) { agg_assign(&mut out.fields, &aggs, p, r, fs) }
+            if let (true, true, Rvalue::RawPtr(_, q)) = (full && objects(), p.projection.is_empty(), r) {
+                if matches!(q.projection.last(), Some(ProjectionElem::Field(..))) {
+                    let through = matches!(q.projection.first(), Some(ProjectionElem::Deref)) && refobj(cx, ty(q.local)) && q.projection[1..].iter().all(|e| matches!(e, ProjectionElem::Field(..) | ProjectionElem::Downcast(..)));
+                    raw_candidates.push((p.local, through.then_some(q.local)));
+                }
+            }
             // (borrowed: its fields may change behind the borrow)
             if let Rvalue::Ref(_, _, q) | Rvalue::RawPtr(_, q) = r { if let Some(fs) = aggs.get(&q.local) { for f in fs { out.fields.entry((q.local, *f)).or_default().push(FDef::Other) } } }
             if !(p.projection.is_empty() && rf(p.local)) { continue }
             let d = match r {
                 Rvalue::Ref(_, _, q) => match q.projection.iter().position(|e| matches!(e, ProjectionElem::Deref)) {
-                    _ if full && !consistent_place(q) => Def::Other,
+                    // (with objects' addresses, a field reached through a pointer or an index is a `SubField` of its
+                    // owner's pointer, cg.rs `side_ptr`; without, its address wouldn't agree, so it stays refused)
+                    _ if full && !objects() && !consistent_place(q) => Def::Other,
                     None => Def::Root,
-                    Some(0) if rf(q.local) => if full && q.projection.len() == 1 { Def::From(q.local) } else { Def::Other },
+                    Some(0) if rf(q.local) => if full && (q.projection.len() == 1 || objects() && q.projection[1..].iter().all(|e| matches!(e, ProjectionElem::Field(..) | ProjectionElem::Downcast(..)))) { Def::From(q.local) } else { Def::Other },
                     // through a pointer that has an address already (`&mut`, raw, a reference to an object)
                     Some(0) => Def::Root,
                     Some(_) => Def::Other,
@@ -220,7 +233,13 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
     // objects and their elements' pointers apart without one. One made from a reference to a plain value does: its
     // `Copied` refuses to be compared)
     let (ro, ro_eq) = read_only(body);
-    for (q, ptr) in candidates { if !(if refobj(cx, ty(q)) { &ro_eq } else { &ro }).contains(&ptr) { out.seeds.insert(q); } }
+    // (inside std, only what uses an address itself: std's own raw pointers are passed around everywhere, and
+    // following them all would change every program's output for nothing)
+    let std = in_std(cx, body.source.def_id());
+    let pos = if std { positive(cx, body) } else { Default::default() };
+    let used = |ptr: &Local| if std { pos.contains(ptr) } else { !ro_eq.contains(ptr) };
+    for (q, ptr) in candidates { if if refobj(cx, ty(q)) { used(&ptr) } else { !ro.contains(&ptr) } { out.seeds.insert(q); } }
+    for (ptr, owner) in raw_candidates { if used(&ptr) { out.raw_fields.insert(ptr); if let Some(o) = owner { out.seeds.insert(o); } } }
     out
 }
 
@@ -254,6 +273,45 @@ fn agg_assign<'tcx>(out: &mut FxHashMap<(Local, rustc_abi::FieldIdx), Vec<FDef>>
     }
 }
 
+/// Whether a function is std's own (core, alloc, std, hashbrown)
+fn in_std<'tcx>(cx: &Cx<'tcx>, d: DefId) -> bool { matches!(cx.tcx.crate_name(d.krate).as_str(), "core" | "alloc" | "std" | "hashbrown") }
+/// Raw pointer locals whose address this function itself uses: turned into a number, ordered, `offset_from`, or given
+/// to core's methods that do (`addr`, comparisons, `hash`); and those whose copies, casts or offsets are
+fn positive<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> FxHashSet<Local> {
+    let tcx = cx.tcx;
+    let whole = |o: &Operand<'tcx>| match o { Operand::Copy(q) | Operand::Move(q) if q.projection.is_empty() => Some(q.local), _ => None };
+    let mut used: FxHashSet<Local> = Default::default();
+    let mut from: Vec<(Local, Local)> = vec![];
+    for bl in body.basic_blocks.iter() {
+        for st in &bl.statements {
+            let StatementKind::Assign(a) = &st.kind else { continue };
+            let (p, r) = &**a;
+            match r {
+                Rvalue::Cast(CastKind::PointerExposeProvenance, o, _) => used.extend(whole(o)),
+                Rvalue::Cast(CastKind::Transmute, o, to) if to.is_integral() => used.extend(whole(o)),
+                Rvalue::Cast(CastKind::PtrToPtr | CastKind::Transmute, o, _) | Rvalue::Use(o, _) => if let (true, Some(q)) = (p.projection.is_empty(), whole(o)) { from.push((p.local, q)) },
+                Rvalue::BinaryOp(mir::BinOp::Lt | mir::BinOp::Le | mir::BinOp::Gt | mir::BinOp::Ge | mir::BinOp::Cmp, ops) => { used.extend(whole(&ops.0)); used.extend(whole(&ops.1)) }
+                Rvalue::BinaryOp(mir::BinOp::Offset, ops) => if let (true, Some(q)) = (p.projection.is_empty(), whole(&ops.0)) { from.push((p.local, q)) },
+                _ => {}
+            }
+        }
+        if let TerminatorKind::Call { func, args, .. } = &bl.terminator().kind {
+            if let ty::FnDef(d, _) = func.ty(&body.local_decls, tcx).kind() {
+                let n = tcx.item_name(*d);
+                if matches!(n.as_str(), "addr" | "expose_provenance" | "offset_from" | "offset_from_unsigned" | "byte_offset_from" | "byte_offset_from_unsigned" | "ptr_offset_from" | "ptr_offset_from_unsigned" | "ptr_guaranteed_cmp" | "cmp" | "partial_cmp" | "lt" | "le" | "gt" | "ge" | "hash" | "max" | "min") {
+                    for a in args { used.extend(whole(&a.node)) }
+                }
+            }
+        }
+    }
+    loop {
+        let more: Vec<Local> = from.iter().filter(|(d, s)| used.contains(d) && !used.contains(s)).map(|x| x.1).collect();
+        if more.is_empty() { break }
+        used.extend(more);
+    }
+    used
+}
+
 /// Raw pointer locals whose address is never used: only read through (`*p`), or cast into other such locals (std's
 /// `transmute_copy` reads a value through a cast pointer that way). A reference made into one needs no address: its
 /// value can be read through a copy of it. And those whose address is used only to be compared with `==` or `!=`.
@@ -273,7 +331,8 @@ fn read_only<'tcx>(body: &Body<'tcx>) -> (FxHashSet<Local>, FxHashSet<Local>) {
             self.super_assign(p, r, l)
         }
         fn visit_place(&mut self, p: &mir::Place<'tcx>, c: PlaceContext, _: mir::Location) {
-            let read_through = matches!(p.projection.first(), Some(ProjectionElem::Deref)) && matches!(c, PlaceContext::NonMutatingUse(mir::visit::NonMutatingUseContext::Copy | mir::visit::NonMutatingUseContext::Move | mir::visit::NonMutatingUseContext::Inspect));
+            // (read or written through: the pointee's place, not the pointer's address)
+            let read_through = matches!(p.projection.first(), Some(ProjectionElem::Deref)) && matches!(c, PlaceContext::NonMutatingUse(mir::visit::NonMutatingUseContext::Copy | mir::visit::NonMutatingUseContext::Move | mir::visit::NonMutatingUseContext::Inspect) | PlaceContext::MutatingUse(mir::visit::MutatingUseContext::Store | mir::visit::MutatingUseContext::SetDiscriminant | mir::visit::MutatingUseContext::Drop));
             let defined = p.projection.is_empty() && matches!(c, PlaceContext::MutatingUse(mir::visit::MutatingUseContext::Store) | PlaceContext::NonUse(_));
             if !read_through && !defined { self.bad.insert(p.local); }
         }

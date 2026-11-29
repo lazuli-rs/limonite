@@ -17,6 +17,26 @@ export class FieldRef {
 }
 // a field reached by moving a pointer to its struct by the field's offset in bytes; casts leave it as it is
 class OffField extends FieldRef {}
+// A field of the place pointer `p` points at, `o` bytes into it (rustc's layout), in a struct of `n` bytes: the pointer
+// kept beside a reference to a field whose address is used (docs/ADDRESSES.md). Its address is its owner's plus `o`, so
+// it agrees with the owner's pointer, whether the owner is a local, an array's element, or a field itself.
+// It is a FieldRef (of the owner's object, `o`, as it is now) to everything that doesn't need its address.
+export class SubField {
+  constructor(p, k, at, n) { this.p = p; this.k = k; this.at = at; this.n = n; }
+  get o() { return this.p.$v; }
+  get $v() { return this.p.$v[this.k]; }
+  set $v(x) { this.p.$v[this.k] = x; }
+}
+Object.setPrototypeOf(SubField.prototype, FieldRef.prototype);
+// A part of the place `p` points at that is the same JS value as the whole, `o` bytes into it, in a value of `n` bytes:
+// an enum kept as its payload alone (`Occupied(t)` is `t`), or a newtype kept as its field
+// It is a Cell to everything that doesn't need its address.
+export class SameAt {
+  constructor(p, at, n) { this.p = p; this.at = at; this.n = n; }
+  get $v() { return this.p.$v; }
+  set $v(x) { this.p.$v = x; }
+}
+Object.setPrototypeOf(SameAt.prototype, Cell.prototype);
 export class Elem {
   constructor(b, o) { this.b = b; this.o = o; }
   get $v() { return this.b[this.o]; }
@@ -277,6 +297,14 @@ export function $peq(a, c) {
   // an element that is an object, and that object (`&v[i]`, kept as the object, against `v.as_ptr().add(i)`)
   if (a instanceof Elem && !ArrayBuffer.isView(a.b) && a.b[a.o] === c && typeof c === "object") return true;
   if (c instanceof Elem && !ArrayBuffer.isView(c.b) && c.b[c.o] === a && typeof a === "object") return true;
+  if (a instanceof SameAt && c instanceof SameAt) return a.at === c.at && $peq(a.p, c.p);
+  // a field's pointer (SubField), and another pointer to that field: the same owner's, or the object the field holds
+  if (a instanceof SubField || c instanceof SubField) {
+    const [x, y] = a instanceof SubField ? [a, c] : [c, a];
+    if (y instanceof SubField) return x.k === y.k && x.at === y.at && $peq(x.p, y.p);
+    if (y instanceof FieldRef) return x.k === y.k && x.p.$v === y.o;
+    const v = x.$v; if (typeof v === "object" && v !== null && v === y) return true;
+  }
   const x = bytePos(a), y = x && bytePos(c);
   if (y) return x[0] === y[0] && x[1] === y[1];
   if (a instanceof ArrWin && c instanceof ArrWin) return a.b === c.b && a.o === c.o;
@@ -295,6 +323,7 @@ function knownAddr(p) {
   if (p === null) return 0;
   if (p instanceof Addr) return p.a;
   if (p instanceof BlkPtr) { const a = addrs.get(p.k.buf); return a === undefined ? undefined : a + p.o; }
+  if (p instanceof SubField || p instanceof SameAt) { const a = knownAddr(p.p); return a === undefined ? undefined : a + p.at; }
   if (p instanceof Elem) {
     if (ArrayBuffer.isView(p.b)) { const a = addrs.get(p.b.buffer); return a === undefined ? undefined : a + p.b.byteOffset + p.o * p.b.BYTES_PER_ELEMENT; }
     const a = addrs.get(p.b); return a === undefined ? undefined : a + p.o * (strides.get(p.b) ?? 16);
@@ -425,6 +454,8 @@ export function $addrOf(p, size, inline) {
     if (inline) { const v = p.b[p.o]; if (typeof v === "object" && v !== null) slotOf.set(v, a); }
     return a;
   }
+  if (p instanceof SubField) return ($addrOf(p.p, p.n, 1) + p.at) >>> 0;
+  if (p instanceof SameAt) return ($addrOf(p.p, p.n) + p.at) >>> 0;
   if (p instanceof FieldRef) { let h = 0; for (const c of p.k) h = (h * 31 + c.charCodeAt(0)) & 255; return place(p.o, 16) + 4 + h * 4; }
   if (typeof p === "function") { const a = place(p, 16); fnAt.set(a, p); return a; }
   return slotOf.get(p) ?? place(p, 2048);
@@ -815,6 +846,7 @@ export function $container(p, d, size, from) {
   if (p === null || p instanceof Addr) return p;
   // through a cast to another pointee (`*const ()`) and back
   while (p instanceof Pun || (p instanceof PunPtr && p.o === 0 && !(p.p instanceof Elem && ArrayBuffer.isView(p.p.b)))) p = p.p;
+  if (p instanceof SubField || p instanceof SameAt) return p.p;
   if (p instanceof FieldRef) return p.o;
   if (d && ((p instanceof Elem && ArrayBuffer.isView(p.b)) || p instanceof BlkPtr)) return $pcast(p, d, size, from); const o = parents.get(target(p)); if (!o) throw new Error("pointer to the struct around an unknown field"); return o; }
 

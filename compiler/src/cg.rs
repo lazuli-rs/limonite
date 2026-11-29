@@ -405,7 +405,7 @@ thread_local! { static CAST_RO: std::cell::Cell<bool> = const { std::cell::Cell:
 struct RoGuard(bool);
 impl RoGuard { fn set(v: bool) -> RoGuard { RoGuard(CAST_RO.with(|c| c.replace(v))) } }
 impl Drop for RoGuard { fn drop(&mut self) { CAST_RO.with(|c| c.set(self.0)) } }
-pub struct F<'a, 'tcx> { pub cx: &'a Cx<'tcx>, pub body: Body<'tcx>, pub loc: Vec<Option<V>>, pub split: FxHashMap<Local, (V, V)>, pub f: Func, pub cur: Vec<S>, bare: FxHashSet<Local>, caller: Option<V>, discr_of: FxHashMap<Local, Ty<'tcx>>, at: Location, dead_after: FxHashSet<(Location, Local)>, /** the Promise of the last `()`-returning JS async call */ pub promise: Option<V>, /** references to plain values chosen to keep a pointer (refaddr.rs) */ side_set: FxHashSet<Local>, /** this function's parameters that receive a pointer, and whether it returns one, instead of the value (refaddr.rs plan) */ ptr_params: FxHashSet<usize>, ptr_ret: bool, /** references to plain values (kept as the value) whose address is taken: a variable with their pointer */ addr_of: FxHashMap<Local, V>, /** tuples built once from their elements, for `rust-call` arguments (refaddr.rs `Defs::tuples`) */ tuples: FxHashMap<Local, Vec<crate::refaddr::Src>>, /** fields of local aggregates whose reference keeps a pointer (refaddr.rs `Node::Field`), and a variable with it */ field_set: FxHashSet<(Local, FieldIdx)>, field_side: FxHashMap<(Local, FieldIdx), V> }
+pub struct F<'a, 'tcx> { pub cx: &'a Cx<'tcx>, pub body: Body<'tcx>, pub loc: Vec<Option<V>>, pub split: FxHashMap<Local, (V, V)>, pub f: Func, pub cur: Vec<S>, bare: FxHashSet<Local>, caller: Option<V>, discr_of: FxHashMap<Local, Ty<'tcx>>, at: Location, dead_after: FxHashSet<(Location, Local)>, /** the Promise of the last `()`-returning JS async call */ pub promise: Option<V>, /** references to plain values chosen to keep a pointer (refaddr.rs) */ side_set: FxHashSet<Local>, /** this function's parameters that receive a pointer, and whether it returns one, instead of the value (refaddr.rs plan) */ ptr_params: FxHashSet<usize>, ptr_ret: bool, /** references to plain values (kept as the value) whose address is taken: a variable with their pointer */ addr_of: FxHashMap<Local, V>, /** tuples built once from their elements, for `rust-call` arguments (refaddr.rs `Defs::tuples`) */ tuples: FxHashMap<Local, Vec<crate::refaddr::Src>>, /** fields of local aggregates whose reference keeps a pointer (refaddr.rs `Node::Field`), and a variable with it */ field_set: FxHashSet<(Local, FieldIdx)>, field_side: FxHashMap<(Local, FieldIdx), V>, /** raw pointers to fields made as a `SubField` (refaddr.rs `Defs::raw_fields`) */ raw_fields: FxHashSet<Local> }
 #[derive(Clone, Debug)]
 pub struct Pl<'tcx> { pub e: E, pub ty: Ty<'tcx>, pub variant: Option<VariantIdx> }
 
@@ -1261,7 +1261,7 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                     let ptr = match r {
                         // `&*m`: m's
                         Rvalue::Ref(_, _, q) if q.projection.len() == 1 && matches!(q.projection[0], ProjectionElem::Deref) && from(q.local).is_some() => from(q.local),
-                        Rvalue::Ref(_, _, q) => { let inner = dt.builtin_deref(true).ok_or("a reference's pointee")?; Some(self.address(q, Ty::new_imm_ptr(self.cx.tcx, inner))?) }
+                        Rvalue::Ref(_, _, q) => { let inner = dt.builtin_deref(true).ok_or("a reference's pointee")?; Some(self.side_ptr(q, inner)?) }
                         // a field of a local aggregate that keeps its reference's pointer: that field's
                         Rvalue::Use(Operand::Copy(q) | Operand::Move(q), _) if matches!(q.projection.as_slice(), [ProjectionElem::Field(..)]) && self.field_side.contains_key(&(q.local, match q.projection[0] { ProjectionElem::Field(k, _) => k, _ => unreachable!() })) => {
                             let ProjectionElem::Field(k, _) = q.projection[0] else { unreachable!() };
@@ -1282,6 +1282,12 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                 }
                 // a local aggregate whose fields keep their references' pointers (refaddr.rs `agg_assign`): theirs
                 if !self.field_side.is_empty() { self.field_ptrs(p, r)? }
+                // a raw pointer to a field whose address is used: a `SubField` of its owner's pointer
+                if let (true, Rvalue::RawPtr(_, q)) = (p.projection.is_empty() && self.raw_fields.contains(&p.local), r) {
+                    let inner = dt.builtin_deref(true).ok_or("a raw pointer's pointee")?;
+                    let v = self.side_ptr(q, inner)?;
+                    return self.store(p, v)
+                }
                 let v = self.rvalue(r, dt)?;
                 self.store(p, v)
             }
@@ -1370,7 +1376,8 @@ impl<'a, 'tcx> F<'a, 'tcx> {
     fn const_ptr(&mut self, o: &Operand<'tcx>) -> R<E> {
         let v = self.op(o)?;
         // (a constant reference to an object: the object, which is its own pointer)
-        if crate::refaddr::refobj(self.cx, self.op_ty(o)) { return Ok(v) }
+        // (its class gets `$v`, as for any object used as its own pointer)
+        if crate::refaddr::refobj(self.cx, self.op_ty(o)) { if let Some(i) = self.op_ty(o).builtin_deref(true) { self.cx.flag_raw(i) } return Ok(v) }
         Ok(glob(&self.cx.hoist(&format!("refconst {v:?}"), "REFC", E::New("Cell".into(), vec![v]))))
     }
     fn do_call(&mut self, func: &Operand<'tcx>, args: &[rustc_span::Spanned<Operand<'tcx>>], dest: &Place<'tcx>, si: SourceInfo) -> R<()> {
@@ -1510,6 +1517,45 @@ impl<'a, 'tcx> F<'a, 'tcx> {
         self.store(dest, E::Call(b(f), es))
     }
 
+    /// The pointer a reference to `q` keeps beside it: for a field, a `SubField` of its owner's pointer (rt.js), so that
+    /// its address is its owner's plus the field's offset: the owner reached through a reference that keeps its pointer,
+    /// an element, or a local
+    fn side_ptr(&mut self, q: &Place<'tcx>, inner: Ty<'tcx>) -> R<E> {
+        let cx = self.cx;
+        let plain = |me: &mut Self| me.address(q, Ty::new_imm_ptr(cx.tcx, inner));
+        let n = q.projection.iter().rposition(|e| !matches!(e, ProjectionElem::Field(..) | ProjectionElem::Downcast(..))).map_or(0, |i| i + 1);
+        if n == q.projection.len() || !crate::refaddr::objects() { return plain(self) }
+        let prefix = Place { local: q.local, projection: cx.tcx.mk_place_elems(&q.projection[..n]) };
+        let mut owner = prefix.ty(&self.body.local_decls, cx.tcx).ty;
+        if !cx.sized(owner) || cx.is_slot(owner) { return plain(self) }
+        // the owner's pointer
+        let mut p = match (&q.projection[..n], self.addr_of.get(&q.local)) {
+            ([ProjectionElem::Deref], Some(&side)) => E::Var(side),
+            _ => self.address(&prefix, Ty::new_imm_ptr(cx.tcx, owner))?,
+        };
+        let mut variant = None;
+        for e in &q.projection[n..] {
+            match e {
+                ProjectionElem::Downcast(_, v) => variant = Some(*v),
+                ProjectionElem::Field(i, t) => {
+                    if cx.is_slot(owner) { return plain(self) }
+                    let lay = match variant { Some(v) => cx.for_variant(owner, v), None => cx.layout(owner) };
+                    let off = lay.fields.offset(i.as_usize()).bytes() as u32;
+                    let size = cx.layout(owner).size.bytes() as u32;
+                    p = match self.field(&Pl { e: E::Undef, ty: owner, variant }, *i, *t)? {
+                        // a property of the owner's object
+                        E::Mem(o, k) if *o == E::Undef && cx.ind(owner) => E::New("SubField".into(), vec![p, E::Str(k), num(off), num(size)]),
+                        // the owner's value itself (an enum kept as its payload, a newtype as its field)
+                        E::Undef => E::New("SameAt".into(), vec![p, num(off), num(size)]),
+                        _ => return plain(self),
+                    };
+                    owner = *t; variant = None;
+                }
+                _ => unreachable!(),
+            }
+        }
+        Ok(p)
+    }
     /// The pointers beside a local aggregate's fields, for an assignment to it or to one of them
     fn field_ptrs(&mut self, p: &Place<'tcx>, r: &Rvalue<'tcx>) -> R<()> {
         let sides: Vec<(FieldIdx, V)> = self.field_side.iter().filter(|((l, _), _)| *l == p.local).map(|((_, k), v)| (*k, *v)).collect();
@@ -1673,8 +1719,9 @@ pub fn function<'tcx>(cx: &Cx<'tcx>, inst: Instance<'tcx>, name: &str) -> R<Out>
         for (i, bl) in body.basic_blocks.iter_enumerated() { eprintln!("{i:?}:"); for st in &bl.statements { eprintln!("    {st:?}") } eprintln!("    {:?}", bl.terminator().kind) }
     }
     let tuples = std::mem::take(&mut rdefs.tuples);
+    let raw_fields = std::mem::take(&mut rdefs.raw_fields);
     let field_set = cx.ref_plan.as_ref().and_then(|p| p.fields.get(&inst).cloned()).unwrap_or_default();
-    let mut f = F { cx, body, side_set, ptr_params, ptr_ret, tuples, field_set, field_side: Default::default(), loc: vec![None; nl], split: Default::default(), bare: Default::default(), caller: None, discr_of: Default::default(), at: Location::START, dead_after: Default::default(), promise: None, cur: vec![], addr_of: Default::default(),
+    let mut f = F { cx, body, side_set, ptr_params, ptr_ret, tuples, field_set, field_side: Default::default(), raw_fields, loc: vec![None; nl], split: Default::default(), bare: Default::default(), caller: None, discr_of: Default::default(), at: Location::START, dead_after: Default::default(), promise: None, cur: vec![], addr_of: Default::default(),
         f: Func { big_fields: Default::default(), tags: Default::default(), fields: Default::default(), name: name.into(), params: vec![], vars: vec![], blocks: vec![], comment: String::new(), is_async: matches!(inst.def, InstanceKind::Item(d) if tcx.codegen_fn_attrs(d).link_section.is_some_and(|s| s.as_str() == "js:async")) } };
     for l in 0..nl { let l = Local::from_usize(l); f.f.vars.push(VarInfo::default()); let t = f.ty(l); if let Kind::Unsupported(m) = cx.kind(t) { if cx.sized(t) { return Err(m) } } if !(cx.sized(t) && cx.void(t)) { f.loc[l.as_usize()] = Some(l.as_usize()) } if let Kind::Big(n, sg) = f.k(t) { f.f.vars[l.as_usize()].big = if sg { -(n as i16) } else { n as i16 } } if matches!(cx.kind(t), Kind::Slice(_)) { f.f.vars[l.as_usize()].slice = true } }
     // names from debug info
@@ -1868,7 +1915,7 @@ fn analyze<'tcx>(f: &mut F<'_, 'tcx>) {
     let (cells, bad, raw) = (v.cells, v.pair_bad, v.raw_defs);
     for l in cells { if let Some(x) = f.loc[l.as_usize()] { f.f.vars[x].cell = true } }
     for l in pair_ok { if !bad.contains(&l) && l.as_usize() != 0 { let (x, y) = (f.tmp(), f.tmp()); f.split.insert(l, (x, y)); } }
-    for (l, ok) in raw { if ok && l.as_usize() > body.arg_count { f.bare.insert(l); } }
+    for (l, ok) in raw { if ok && l.as_usize() > body.arg_count && !f.raw_fields.contains(&l) { f.bare.insert(l); } }
     for l in sided { if f.loc[l.as_usize()].is_some() { let v = f.tmp(); f.addr_of.insert(l, v); } }
     for k in f.field_set.clone() { let v = f.tmp(); f.field_side.insert(k, v); }
     let _ = cx;
