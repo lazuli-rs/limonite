@@ -33,9 +33,9 @@ export class Addr {
 // wrong (slab's `key_of` of a `&()`). Core's own `ptr.addr()` still gets the made-up number: NonNull::new uses it.
 export class ZstAddr extends Addr {}
 // `ptr as usize`
-export function $exposeAddr(p) {
+export function $exposeAddr(p, size) {
   if (p instanceof ZstAddr) throw new Error("the address of a reference to a zero-sized value is not known in the JS output (the value is not stored anywhere), so it cannot be used as a number");
-  return $addrOf(p);
+  return $addrOf(p, size);
 }
 // Raw memory: bytes, plus a map for values that have no byte form (objects and pointers).
 class Block {
@@ -274,6 +274,9 @@ export function $peq(a, c) {
   if (a === c) return true;
   if (a instanceof Copied && c !== null || c instanceof Copied && a !== null) throw new Error("comparing the addresses of references to plain values is not supported");
   if (a instanceof Elem && c instanceof Elem && a.b === c.b) return a.o === c.o;
+  // an element that is an object, and that object (`&v[i]`, kept as the object, against `v.as_ptr().add(i)`)
+  if (a instanceof Elem && !ArrayBuffer.isView(a.b) && a.b[a.o] === c && typeof c === "object") return true;
+  if (c instanceof Elem && !ArrayBuffer.isView(c.b) && c.b[c.o] === a && typeof a === "object") return true;
   const x = bytePos(a), y = x && bytePos(c);
   if (y) return x[0] === y[0] && x[1] === y[1];
   if (a instanceof ArrWin && c instanceof ArrWin) return a.b === c.b && a.o === c.o;
@@ -294,17 +297,15 @@ function knownAddr(p) {
   if (p instanceof BlkPtr) { const a = addrs.get(p.k.buf); return a === undefined ? undefined : a + p.o; }
   if (p instanceof Elem) {
     if (ArrayBuffer.isView(p.b)) { const a = addrs.get(p.b.buffer); return a === undefined ? undefined : a + p.b.byteOffset + p.o * p.b.BYTES_PER_ELEMENT; }
-    const x = p.b[p.o];
-    if (typeof x === "object" && x !== null) return addrs.get(x);
-    const a = addrs.get(p.b); return a === undefined ? undefined : a + p.o * 16;
+    const a = addrs.get(p.b); return a === undefined ? undefined : a + p.o * (strides.get(p.b) ?? 16);
   }
   return undefined;
 }
 // `<` on pointers compares addresses, for any two pointers (offset_from needs one allocation; ordering does not)
-export const $pcmp = (a, c) => {
+export const $pcmp = (a, c, size) => {
   if ($peq(a, c)) return 0;
   if (a instanceof Elem && c instanceof Elem && a.b === c.b) return a.o - c.o;
-  const x = $addrOf(a), y = $addrOf(c);
+  const x = $addrOf(a, size), y = $addrOf(c, size);
   return x < y ? -1 : x > y ? 1 : 0;
 };
 export const $feq = (a, c) => a instanceof Slice ? a.b === c.b && a.o === c.o && a.len === c.len : $peq(a.p, c.p) && a.vt === c.vt;
@@ -312,8 +313,27 @@ export const $addr = (n) => (n === 0 ? null : new Addr(n));
 // TypeId equality (core's type_id_eq): its pointer-sized words, which hold bits of the type's hash, compared as addresses
 const tidWord = (x) => (x instanceof Addr ? x.a : $addrOf(x));
 export const $tidEq = (a, b) => { if (a === b) return true; for (let i = 0; i < a.length; i++) if (tidWord(a[i]) !== tidWord(b[i])) return false; return true; };
-// Addresses are made up when first asked for. An element that is an object has the object's address.
+// Addresses are made up when first asked for. An element of a JS array (one that isn't a typed array) is at the array's
+// address plus its index times the array's stride, whether it is a number or an object (docs/ADDRESSES.md).
 const addrs = new WeakMap();
+// Each JS array's stride: the size of its elements, learned from the first address asked for with the element's size
+// (cg.rs `addr_size`: the pointee's, except for type-erased views, `*const u8` or `*const ()`, which give none). Asked
+// for without one, the stride is 16 until a size is known. A size that disagrees with what was used before, or comes
+// after addresses were given at 16, stops the program: two strides would give one element two addresses.
+const strides = new WeakMap(), at16 = new WeakSet();
+function strideOf(b, size) {
+  const s = strides.get(b);
+  if (s !== undefined) {
+    if (size !== undefined && size !== s) throw new Error(`the address of an element as ${size} bytes, in an array whose elements' addresses were taken as ${s} bytes (a pointer cast to another type?)`);
+    return s;
+  }
+  if (size === undefined) { at16.add(b); return 16; }
+  if (at16.has(b) && size !== 16) throw new Error(`the address of an element as ${size} bytes, in an array whose elements' addresses were already taken without a size (as 16 bytes)`);
+  strides.set(b, size);
+  return size;
+}
+// the range an array's addresses take: room for it to grow in place (a Vec's array grows; natively it would move)
+const arraySpan = (b, s) => Math.max(2 * (b.length + 1), 16) * s;
 let nextAddr = 0x10000;
 // every placed value by its address, so an address can be turned back into a pointer (exposed provenance).
 // The sorted list of addresses is built only when such a lookup needs it.
@@ -366,24 +386,24 @@ export function $fromExposed(n) {
   const o = ref.deref(), at = n - start;
   if (o === undefined) return new Addr(n);
   if (o instanceof ArrayBuffer) return new Elem(new Uint8Array(o), at);
-  if (Array.isArray(o)) return at % 16 === 0 ? new Elem(o, at / 16) : new Addr(n);
+  if (Array.isArray(o)) { const s = strides.get(o) ?? 16; return at % s === 0 ? new Elem(o, at / s) : new Addr(n); }
   return at === 0 ? o : new Off(o, at);
 }
 // the low 4 bits of a pointer's address (alignment checks: `p as usize & 7`), without giving its object an address:
 // every placed object starts at a multiple of 16, so they follow from the offset alone
-export function $addrLow(p) {
+export function $addrLow(p, size) {
   if (p === null) return 0;
   if (p instanceof Elem) {
     if (ArrayBuffer.isView(p.b)) return (p.b.byteOffset + p.o * p.b.BYTES_PER_ELEMENT) & 15;
-    const x = p.b[p.o];
-    if (typeof x === "object" && x !== null) return $addrOf(p) & 15;
-    const a = addrs.get(p.b); return a === undefined ? 0 : a & 15; // a pinned empty slice may sit anywhere
+    // (an array is placed at a multiple of 16, so its elements' low bits follow from the stride alone)
+    const s = size === undefined ? strides.get(p.b) ?? 16 : strideOf(p.b, size);
+    return ((addrs.get(p.b) ?? 0) + p.o * s) & 15;
   }
   if (p instanceof Addr) return p.a & 15;
   if (p instanceof BlkPtr) return p.o & 15;
   return $addrOf(p) & 15;
 }
-export function $addrOf(p) {
+export function $addrOf(p, size) {
   if (p === null) return 0;
   if (p instanceof Copied) throw new Error("taking the address of a reference to a plain value is not supported");
   if (p instanceof Addr) return p.a;
@@ -395,9 +415,8 @@ export function $addrOf(p) {
     if (ArrayBuffer.isView(p.b)) return place(p.b.buffer, p.b.buffer.byteLength) + p.b.byteOffset + p.o * p.b.BYTES_PER_ELEMENT;
     const w = viewOf.get(p.b);
     if (w !== undefined) return place(w.k.buf, w.k.buf.byteLength) + w.o + p.o * w.size;
-    const v = p.b[p.o];
-    if (typeof v === "object" && v !== null) return place(v, 16);
-    return place(p.b, (p.b.length + 1) * 16) + p.o * 16;
+    const s = strideOf(p.b, size);
+    return place(p.b, arraySpan(p.b, s)) + p.o * s;
   }
   if (p instanceof FieldRef) { let h = 0; for (const c of p.k) h = (h * 31 + c.charCodeAt(0)) & 255; return place(p.o, 16) + 4 + h * 4; }
   if (typeof p === "function") { const a = place(p, 16); fnAt.set(a, p); return a; }

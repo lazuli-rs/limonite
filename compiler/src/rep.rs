@@ -102,6 +102,14 @@ impl<'tcx> Cx<'tcx> {
         v
     }
     pub fn sized(&self, t: Ty<'tcx>) -> bool { t.is_sized(self.tcx, self.env) }
+    /// The element size an address passes the runtime for a pointer to `t` (rt.js `strideOf`): none for a type-erased
+    /// view (`*const u8`, `*const ()`, `c_void`), which may point into an array of anything, nor for a zero-sized `t`
+    pub fn addr_size(&self, t: Ty<'tcx>) -> Option<u32> {
+        if !self.sized(t) || matches!(t.kind(), ty::Uint(ty::UintTy::U8) | ty::Int(ty::IntTy::I8)) { return None }
+        if let ty::Adt(a, _) = t.kind() { if self.tcx.item_name(a.did()).as_str() == "c_void" { return None } }
+        let n = self.layout(t).size.bytes();
+        (n > 0 && n <= u32::MAX as u64).then_some(n as u32)
+    }
     pub fn copyable(&self, t: Ty<'tcx>) -> bool { self.tcx.type_is_copy_modulo_regions(self.env, t) }
     pub fn field_ty(&self, f: &ty::FieldDef, args: ty::GenericArgs<'tcx>) -> Ty<'tcx> {
         self.tcx.normalize_erasing_regions(self.env, f.ty(self.tcx, args))

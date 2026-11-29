@@ -23,7 +23,8 @@ pub fn full() -> bool { std::env::var("JS_REF_ADDR").map_or(true, |v| v != "0") 
 pub fn refval<'tcx>(cx: &Cx<'tcx>, t: Ty<'tcx>) -> bool { matches!(cx.kind(t), Kind::RefVal(_)) }
 /// `Option<&T>` of a plain T: null, or the reference's value (its pointer beside: null, or the pointer)
 pub fn opt_ref<'tcx>(cx: &Cx<'tcx>, t: Ty<'tcx>) -> bool {
-    full() && matches!(t.kind(), ty::Adt(a, args) if cx.tcx.is_lang_item(a.did(), rustc_attr_ir::LangItem::Option) && args.types().next().is_some_and(|x| refval(cx, x)))
+    // (null or the value; or, when the value itself may be null, `Option<&Option<u32>>`, a class: cg.rs `ref_value`)
+    full() && matches!(t.kind(), ty::Adt(a, args) if cx.tcx.is_lang_item(a.did(), rustc_attr_ir::LangItem::Option) && args.types().next().is_some_and(|x| refval(cx, x))) && matches!(cx.kind(t), Kind::EnumOpt { .. } | Kind::EnumClass)
 }
 pub fn refish<'tcx>(cx: &Cx<'tcx>, t: Ty<'tcx>) -> bool { refval(cx, t) || opt_ref(cx, t) }
 
@@ -46,12 +47,40 @@ pub enum Def<'tcx> {
 /// What a call passes for an argument that is a reference to a plain value
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Arg { Local(Local), Const, Other }
+/// What an operand is, for following it into a call: a whole local, a constant, or something else
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Src { Local(Local), Const, Other }
 /// One function's references to plain values: the locals whose address is taken, where each such local's value
 /// comes from, and each call's arguments of that kind
 pub struct Defs<'tcx> {
     pub seeds: FxHashSet<Local>,
     pub defs: FxHashMap<Local, Vec<Def<'tcx>>>,
     pub args: Vec<(Instance<'tcx>, usize, Arg)>,
+    /// tuples built once from their elements (`_t = (a, b)`): what each element is. A `rust-call` call (a closure
+    /// called through `Fn*`) passes its arguments as one tuple, which the callee receives untupled.
+    pub tuples: FxHashMap<Local, Vec<Src>>,
+}
+fn src_of<'tcx>(o: &Operand<'tcx>) -> Src {
+    match o { Operand::Copy(q) | Operand::Move(q) if q.projection.is_empty() => Src::Local(q.local), Operand::Constant(_) => Src::Const, _ => Src::Other }
+}
+/// A call's arguments as the callee's parameters number them: a `rust-call` call's last argument, a tuple, untupled
+/// (its elements followed back to where the tuple was built, when it was built once from them)
+pub fn flat_args<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>, tuples: &FxHashMap<Local, Vec<Src>>, func: &Operand<'tcx>, args: &[rustc_span::Spanned<Operand<'tcx>>]) -> Vec<(Ty<'tcx>, Src)> {
+    let tcx = cx.tcx;
+    let abi = match func.ty(&body.local_decls, tcx).kind() { ty::FnDef(d, _) => tcx.fn_sig(*d).skip_binder().abi(), ty::FnPtr(_, h) => h.abi(), _ => rustc_abi::ExternAbi::Rust };
+    let mut out = vec![];
+    for (i, a) in args.iter().enumerate() {
+        let t = a.node.ty(&body.local_decls, tcx);
+        if abi == rustc_abi::ExternAbi::RustCall && i + 1 == args.len() {
+            if let ty::Tuple(ts) = t.kind() {
+                let elems = match src_of(&a.node) { Src::Local(q) => tuples.get(&q), _ => None };
+                for (k, x) in ts.iter().enumerate() { out.push((x, elems.and_then(|e| e.get(k).copied()).unwrap_or(Src::Other))) }
+                continue;
+            }
+        }
+        out.push((t, src_of(&a.node)));
+    }
+    out
 }
 /// Whether a place's address agrees with every other address the program can compute: a local, a field of a local
 /// object, an element of an array, or what a pointer points at as it stands. Not a field (or an enum's payload) reached
@@ -87,10 +116,28 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
     let ty = |l: Local| body.local_decls[l].ty;
     let rf = |l: Local| refish(cx, ty(l));
     let whole = |o: &Operand<'tcx>| match o { Operand::Copy(q) | Operand::Move(q) if q.projection.is_empty() => Some(q.local), _ => None };
-    let mut out = Defs { seeds: Default::default(), defs: Default::default(), args: vec![] };
+    let mut out = Defs { seeds: Default::default(), defs: Default::default(), args: vec![], tuples: Default::default() };
+    // tuples built once, from their elements (a second assignment, or one in pieces, makes the tuple unknown)
+    let mut twice: FxHashSet<Local> = Default::default();
+    for bl in body.basic_blocks.iter() {
+        for st in &bl.statements {
+            let StatementKind::Assign(a) = &st.kind else { continue };
+            let (p, r) = &**a;
+            if !matches!(body.local_decls[p.local].ty.kind(), ty::Tuple(_)) { continue }
+            match r {
+                Rvalue::Aggregate(k, ops) if p.projection.is_empty() && matches!(**k, mir::AggregateKind::Tuple) && !twice.contains(&p.local) => {
+                    if out.tuples.insert(p.local, ops.iter().map(src_of).collect()).is_some() { twice.insert(p.local); }
+                }
+                _ => { twice.insert(p.local); }
+            }
+        }
+    }
+    for l in &twice { out.tuples.remove(l); }
     // (reference, the raw pointer made from it): a seed only if that pointer's address is used (`read_only`)
     let mut candidates: Vec<(Local, Local)> = vec![];
-    for i in 1..=body.arg_count { let l = Local::from_usize(i); if rf(l) { out.defs.entry(l).or_default().push(Def::Param(i - 1)) } }
+    // (a body that receives its untupled arguments as one tuple, `spread_arg`: its parameters aren't numbered as its
+    // callers' arguments, so they are followed no further)
+    for i in 1..=body.arg_count { let l = Local::from_usize(i); if rf(l) { out.defs.entry(l).or_default().push(if body.spread_arg.is_some() { Def::Other } else { Def::Param(i - 1) }) } }
     for bl in body.basic_blocks.iter() {
         for st in &bl.statements {
             let StatementKind::Assign(a) = &st.kind else { continue };
@@ -134,10 +181,9 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
         if let TerminatorKind::Call { func, args, destination, .. } = &bl.terminator().kind {
             let c = if full { callee(cx, body, func) } else { None };
             if let Some(c) = c {
-                for (i, a) in args.iter().enumerate() {
-                    let t = a.node.ty(&body.local_decls, cx.tcx);
+                for (i, (t, a)) in flat_args(cx, body, &out.tuples, func, args).into_iter().enumerate() {
                     if !refish(cx, t) { continue }
-                    let src = match &a.node { Operand::Constant(_) if refval(cx, t) => Arg::Const, o => whole(o).filter(|q| rf(*q)).map_or(Arg::Other, Arg::Local) };
+                    let src = match a { Src::Const if refval(cx, t) => Arg::Const, Src::Local(q) if rf(q) => Arg::Local(q), _ => Arg::Other };
                     out.args.push((c, i, src));
                 }
             }
