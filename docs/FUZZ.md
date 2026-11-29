@@ -50,6 +50,11 @@ pointer, a `$psub` that only failed without the optimizer) made the case for gen
   branch only (drop flags), partially moved, captured by `move` closures, passed to and returned from functions,
   temporaries in expressions, blocks and loop iterations of their own. The generator keeps what is moved, and moves a
   value only in the loop it was declared in. 3,000 seeds: nothing.
+* **Seventh set**: control flow and errors. `?` on `Result` and `Option` in functions and closures, a custom error
+  made `From` std's, the `Debug` of std's parse errors; labeled `break` with a value and `continue` to an outer
+  label, `while let`, slice patterns (`[first, .., last]`, `rest @ ..`), range patterns with bindings and guards,
+  matches on tuples, early returns from closures, `let ... else`, shadowing, `try_fold` and `collect` into a
+  `Result`. 3,000 seeds: nothing.
 
 ## Growing it
 

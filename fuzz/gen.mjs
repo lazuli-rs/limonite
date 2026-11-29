@@ -191,7 +191,29 @@ export function generate(seed) {
   // an integer of type t from the second set's values: a cell, a map, a char, a string, a slice's methods
   const moreInt = (t, d) => {
     const of = (k, pred = () => true) => pick(scope.filter((v) => v.t.k === k && pred(v)).concat([null]));
-    switch (int(19)) {
+    switch (int(22)) {
+      // (the seventh set: control flow and errors; labeled breaks and continues, while let, slice and range patterns,
+      // `?` on Result and Option in functions and closures, early returns from closures, combinators)
+      case 19: { const x = expr(I(t), d + 1), k = int(5); const v = of("vec", (v) => v.t.e.k === "int" && v.t.e.t === t); return pick([
+        `{ let x: ${t} = ${x}; let mut i = 0u32; let mut acc: ${t} = ${intLit(t)}; 'outer: loop { i += 1; for j in 0..4u32 { if (i * 7 + j) % 5 == ${k} { break 'outer acc.wrapping_add(j as ${t}) } if j == i % 4 { continue 'outer } acc = acc.wrapping_mul(3).wrapping_add(x) } if i > 6 { break acc } } }`,
+        v ? `{ let mut st = ${v.name}.clone(); let mut acc = 0 as ${t}; while let Some(x) = st.pop() { if x % 2 == 0 { continue } acc = acc.wrapping_add(x); if acc > ${intLit(t)} { break } } acc }` : `{ let mut n: ${t} = ${x}; let mut c = 0 as ${t}; while n != 0 && c < 70 { n = n / 2; c += 1 } c }`,
+        v ? `match ${v.name}.as_slice() { [] => ${intLit(t)}, [x] => *x, [x, y] => x.wrapping_add(*y), [first, .., last] if first < last => *last, [first, rest @ ..] => first.wrapping_sub(rest.len() as ${t}) }` : `match [${x}, ${expr(I(t), d + 1)}] { [a, b] if a < b => b, [a, _] => a }`,
+        `match ${x} { 0 => ${intLit(t)}, n @ 1..=9 => n.wrapping_mul(2), n if n % 2 == 0 => n / 2, n => n.wrapping_sub(1) }`,
+        `match (${expr({ k: "bool" }, d + 1)}, ${x} % 3) { (true, 0) => 1 as ${t}, (false, r) if r == 1 => r, (_, r) => r.wrapping_add(5) }`,
+        `(|| -> ${t} { let x: ${t} = ${x}; for i in 0..5u32 { if (i as ${t}) == x % 5 { return (i as ${t}).wrapping_mul(3) } } 7 })()`]); }
+      case 20: { const a = expr(I("u32"), d + 1), b = expr(I("u32"), d + 1), p = expr(I("i64"), d + 1), q = expr(I("i64"), d + 1); return pick([
+        `(chk32(${a}, ${b}).unwrap_or_else(|e| e.len() as u32) as ${t})`,
+        `(match chk64(${p}, ${q}) { Ok(v) => v, Err(e) => e.len() as i64 } as ${t})`,
+        `(chk32(${a}, ${b}).map(|v| v ^ 1).and_then(|v| chk32(v, 3)).unwrap_or(9) as ${t})`,
+        `((|| -> Option<u32> { let a = ${a}.checked_mul(${b})?; let c = a.checked_sub(17)?; Some(c.rotate_left(3)) })().unwrap_or(4) as ${t})`,
+        `(first_odd(&[${a}, ${b}, ${expr(I("u32"), d + 1)}]).unwrap_or(2) as ${t})`,
+        `(${a}.checked_div(${b}).filter(|q| q % 2 == 0).map_or(6, |q| q) as ${t})`,
+        `(parse_pos(${JSON.stringify(pick(["12", " 7 ", "-3", "x1", "", "99999999999999999999", "+4"]))}).map_or_else(|e| e.code(), |n| n) as ${t})`]); }
+      case 21: { const v = of("vec", (v) => v.t.e.k === "int" && v.t.e.t === t); if (!v) return null; const x = intLit(t); return pick([
+        `${v.name}.iter().position(|y| *y > ${x}).and_then(|i| ${v.name}.get(i + 1)).copied().unwrap_or(${intLit(t)})`,
+        `${v.name}.iter().try_fold(0 as ${t}, |a, y| a.checked_add(*y)).unwrap_or(${intLit(t)})`,
+        `${v.name}.iter().map(|y| y.checked_mul(2).ok_or(1u8)).collect::<Result<Vec<${t}>, u8>>().map(|w| w.len() as ${t}).unwrap_or(0)`,
+        `(${v.name}.iter().copied().find_map(|y| if y % 3 == 1 { Some(y) } else { None }).unwrap_or(${intLit(t)}))`]); }
       // (the fifth set: hash maps and sets, deques, heaps; traits with consts and default methods, generic over them;
       // an iterator of our own, closures returned and boxed; Ord; parsing)
       case 15: { const v = of("hmap", (v) => v.t.vt.t === t), w = of("hset"), q = of("deque", (v) => v.t.e.t === t), h = of("heap", (v) => v.t.e.t === t); return pick([
@@ -220,7 +242,8 @@ export function generate(seed) {
         `(${expr(I(t), d + 1)}.partial_cmp(&${expr(I(t), d + 1)}).map_or(9, |o| o as i8) as ${t})`]); }
       case 18: { const x = expr(I(t), d + 1); return pick([
         `${x}.to_string().parse::<${t}>().unwrap()`,
-        `${t}::from_str_radix(&format!("{:x}", ${x}), 16).unwrap()`,
+        // (a signed value's {:x} is its two's complement bits: parsed back as the unsigned type of its width)
+        `(${t.replace(/^i/, "u")}::from_str_radix(&format!("{:x}", ${x}), 16).unwrap() as ${t})`,
         `"${pick(["12", "-7", "300", "0x1f", "", "+5", " 4", "99999999999999999999"])}".parse::<${t}>().unwrap_or(${intLit(t)})`]); }
       // (the fourth set: raw pointers and addresses, all in bounds; docs/FUZZ.md)
       case 12: { const v = of("vec", (v) => v.t.e.k === "int" && v.t.e.t === t) ?? of("arr", (v) => v.t.e.k === "int" && v.t.e.t === t); if (!v) return null; const n = v.t.k === "vec" ? `${v.name}.len()` : `${v.t.n}`, i = expr(I("usize"), d + 1), j = expr(I("usize"), d + 1); return pick([
@@ -321,8 +344,12 @@ export function generate(seed) {
   };
   const stmt = (depth) => {
     const muts = scope.filter((v) => v.mut && !isDrop(v.t));
-    const r = int(32);
-    if (r >= 27) { dropStmt(depth); return }
+    const r = int(35);
+    if (r >= 27 && r < 32) { dropStmt(depth); return }
+    // (the seventh set: Results printed with their errors, let-else, a shadowed variable in a block)
+    if (r === 32) { letStmtRaw({ k: "string" }, pick([`format!("{:?}", parse_pos(${JSON.stringify(pick(["12", "-3", "x1", "", " 5", "+0"]))}))`, `format!("{:?}", chk32(${expr(I("u32"))}, ${expr(I("u32"))}))`, `format!("{:?}", chk64(${expr(I("i64"))}, ${expr(I("i64"))}))`, `format!("{:?}", "${pick(["300", "-1", "2a", "", "1e3", "4294967296"])}".parse::<${pick(INTS)}>())`, `format!("{:?}", "${pick(["1.5", "nan", "x", "", "-inf", "1e400"])}".parse::<f64>())`, `format!("{:?}", "${pick(["true", "False", "1", ""])}".parse::<bool>())`, `format!("{:?}", "${pick(["a", "ab", ""])}".parse::<char>())`])); return }
+    if (r === 33) { const t = I(pick(INTS)); out.push(`for _ in 0..1 { let Some(q) = ${expr(t)}.checked_div(${expr(t)}) else { println!("le none"); continue }; println!("le {}", q); }`); return }
+    if (r === 34) { const v = pick(scope.filter((v) => v.t.k === "int")); if (v) { out.push(`{ let ${v.name} = ${v.name}.wrapping_add(1); let ${v.name} = ${v.name}.rotate_left(1); println!("shadow {}", ${v.name}); }`); say(v.name); return } }
     if (r < 6 || !scope.length) { letStmt(anyType()); return }
     // (the value first: one that borrows the variable, `*v.borrow()`, would keep it borrowed while it is assigned)
     if (r === 6 && muts.length) { const v = pick(muts); out.push(`{ let x: ${ts(v.t)} = ${expr(v.t)}; ${v.name} = x; }`); say(v.name); return }
@@ -519,6 +546,12 @@ export function generate(seed) {
     "#[inline(never)]\nfn gtw<T: Tw>(v: &[T]) -> u64 { v.iter().map(|x| x.dbl()).fold(T::K as u64, |a, b| a.wrapping_add(b)) }",
     "struct Ctr { n: u32, step: u32 }\nimpl Iterator for Ctr { type Item = u32; fn next(&mut self) -> Option<u32> { if self.n == 0 { None } else { self.n -= 1; Some(self.n.wrapping_mul(self.step)) } } }",
     "fn mk(k: u64) -> impl Fn(u64) -> u64 { move |x| x.wrapping_mul(k) ^ (k >> 3) }",
+    // (the seventh set: errors passed on with `?`, a custom error made From std's)
+    "#[inline(never)]\nfn chk32(x: u32, y: u32) -> Result<u32, String> { let a = x.checked_add(y).ok_or_else(|| format!(\"add {x} {y}\"))?; let b = if a % 3 == 0 { return Err(format!(\"div3 {a}\")) } else { a }; Ok(b.wrapping_mul(2)) }",
+    "#[inline(never)]\nfn chk64(x: i64, y: i64) -> Result<i64, String> { let a = x.checked_mul(y).ok_or(\"mul\")?; let b = a.checked_rem(7).ok_or_else(|| String::from(\"rem\"))?; if b < 0 { Err(format!(\"neg {b}\"))? } Ok(a ^ b) }",
+    "fn first_odd(v: &[u32]) -> Option<u32> { let x = v.iter().find(|x| *x % 2 == 1)?; Some(x.wrapping_mul(3)) }",
+    "#[derive(Debug)]\nenum Er { Parse(std::num::ParseIntError), Neg(i64) }\nimpl From<std::num::ParseIntError> for Er { fn from(e: std::num::ParseIntError) -> Er { Er::Parse(e) } }\nimpl Er { fn code(&self) -> i64 { match self { Er::Parse(e) => format!(\"{e}\").len() as i64, Er::Neg(n) => *n } } }",
+    "#[inline(never)]\nfn parse_pos(s: &str) -> Result<i64, Er> { let n: i64 = s.trim().parse()?; if n < 0 { return Err(Er::Neg(n)) } Ok(n) }",
     // (the sixth set: values that say when they are dropped)
     "#[derive(Debug)]\nstruct D(u32);\nimpl Drop for D { fn drop(&mut self) { println!(\"drop {}\", self.0); } }",
     "#[derive(Debug)]\nstruct N { id: u32, kids: Vec<D>, tail: D }\nimpl Drop for N { fn drop(&mut self) { println!(\"drop N{} {}\", self.id, self.kids.len()); } }",
