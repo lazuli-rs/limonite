@@ -166,6 +166,10 @@ export const $layout = (C, n, F) => ({ n,
   get: (k, o) => new C(...F.map(([, at, d]) => (typeof d === "number" ? k.u8.slice(o + at, o + at + d) : d === "ptr" ? $addr(k.dv.getUint32(o + at, true)) : d.get(k, o + at)))),
   set: (k, o, x) => { for (const [f, at, d] of F) { const v = x[f]; if (typeof d === "number") k.u8.set(v, o + at); else if (d === "ptr") k.dv.setUint32(o + at, $addrOf(v), true); else d.set(k, o + at, v); } },
 });
+// a whole aggregate local a raw pointer may point into, assigned (cg.rs `whole_in_place`): its object written in place
+// once it has one, as natively its memory is
+export const $inPlace = (cur, x) => (cur === undefined || cur === x ? x : (cur.$set(x), cur));
+export const $inPlaceArr = (cur, x) => (cur === undefined || cur === x ? x : ($setArr(cur, x), cur));
 // An array of plain structs as bytes, and bytes as `n` of them, through the struct's layout (cg.rs `transmute`;
 // an array of objects that are references is their addresses, `$bits`)
 export function $structsToBytes(a, L) { const k = new Block(new ArrayBuffer(a.length * L.n), null); for (let i = 0; i < a.length; i++) L.set(k, i * L.n, a[i]); return k.u8; }

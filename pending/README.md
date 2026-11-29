@@ -18,8 +18,8 @@ Each was written from its row of docs/TORTURE.md, Miri-clean on i686, and is unc
   past the first row, the arrays not flattened as DESIGN 3.2 says), `t03` A12 (**silent**: addresses inside nested
   arrays), `t07_byte_views` (**silent**: `swap` on a `[[u8; 4]]` view of `[u32]` does nothing), `t24` exposed
   provenance into a nested array.
-* **Field pointers and container_of.** `t03` A5 (**silent**: a pointer into an array field, stale after a whole-struct
-  write), A10 (back to the struct from a field: refused for a local, **silent** `undefined` from an array field's
+* **Field pointers and container_of.** `t03` A5 (**silent**: a pointer into an array field of a Vec's element, stale
+  after the whole element is written; for a local it is fixed, `tests/wholewrite.rs`), A10 (back to the struct from a field: refused for a local, **silent** `undefined` from an array field's
   element, refused two levels up), `t22_intrusive_list` (a field that is a struct; a scalar field of a local), A16
   (copying a struct holding a Box as bytes).
 * **Pointers through map_addr.** `t24_tagged_ptrs`: a field write through a `map_addr`'d pointer is lost (**silent**),

@@ -244,7 +244,17 @@ impl<'tcx> Cx<'tcx> {
             _ => {}
         }
     }
-    pub fn flag_raw(&self, t: Ty<'tcx>) { self.flag(t, |c| { c.raw = true; c.set = true }); self.flag_clone(t) }
+    pub fn flag_raw(&self, t: Ty<'tcx>) { self.flag(t, |c| c.raw = true); self.flag_set(t); self.flag_clone(t) }
+    /// A class written in place (`$set`), and the classes of its struct fields, which its `$set` writes in place too
+    /// (module.rs): a pointer into a field sees a write of the whole
+    pub fn flag_set(&self, t: Ty<'tcx>) {
+        let t = self.peel(t);
+        if !self.sized(t) || !matches!(self.kind(t), Kind::Struct | Kind::EnumClass) { return }
+        let had = self.classes.borrow().get(&t).is_some_and(|c| c.set);
+        self.flag(t, |c| c.set = true);
+        if had || !matches!(self.kind(t), Kind::Struct) { return }
+        for (_, ft) in self.fields(t, rustc_abi::FIRST_VARIANT) { if matches!(self.kind(self.peel(ft)), Kind::Struct) && !self.is_type_id(ft) { self.flag_set(ft) } }
+    }
 
     // ---------------- names
     pub fn item_base(&self, d: DefId) -> String {
@@ -347,7 +357,7 @@ impl<'tcx> Cx<'tcx> {
         // a thread-local (std's storage for `thread_local!` on this target): its initial value, to give it again before
         // each test
         if t.ty_adt_def().is_some_and(|a| { let p = overlay::path(self.tcx, a.did()); p.ends_with("thread_local::no_threads::EagerStorage") || p.ends_with("thread_local::no_threads::LazyStorage") }) {
-            if self.ind(t) { self.flag(self.peel(t), |c| c.set = true) }
+            if self.ind(t) { self.flag_set(t) }
             self.thread_locals.borrow_mut().push((name.clone(), v.clone(), self.ind(t)));
         }
         let e = if self.ind(t) { v } else { E::New("Cell".into(), vec![v]) };
@@ -406,7 +416,7 @@ thread_local! { static CAST_RO: std::cell::Cell<bool> = const { std::cell::Cell:
 struct RoGuard(bool);
 impl RoGuard { fn set(v: bool) -> RoGuard { RoGuard(CAST_RO.with(|c| c.replace(v))) } }
 impl Drop for RoGuard { fn drop(&mut self) { CAST_RO.with(|c| c.set(self.0)) } }
-pub struct F<'a, 'tcx> { pub cx: &'a Cx<'tcx>, pub body: Body<'tcx>, pub loc: Vec<Option<V>>, pub split: FxHashMap<Local, (V, V)>, pub f: Func, pub cur: Vec<S>, bare: FxHashSet<Local>, caller: Option<V>, discr_of: FxHashMap<Local, Ty<'tcx>>, at: Location, dead_after: FxHashSet<(Location, Local)>, /** the Promise of the last `()`-returning JS async call */ pub promise: Option<V>, /** references to plain values chosen to keep a pointer (refaddr.rs) */ side_set: FxHashSet<Local>, /** this function's parameters that receive a pointer, and whether it returns one, instead of the value (refaddr.rs plan) */ ptr_params: FxHashSet<usize>, ptr_ret: bool, /** references to plain values (kept as the value) whose address is taken: a variable with their pointer */ addr_of: FxHashMap<Local, V>, /** tuples built once from their elements, for `rust-call` arguments (refaddr.rs `Defs::tuples`) */ tuples: FxHashMap<Local, Vec<crate::refaddr::Src>>, /** fields of local aggregates whose reference keeps a pointer (refaddr.rs `Node::Field`), and a variable with it */ field_set: FxHashSet<(Local, FieldIdx)>, field_side: FxHashMap<(Local, FieldIdx), V>, /** raw pointers to fields made as a `SubField` (refaddr.rs `Defs::raw_fields`) */ raw_fields: FxHashSet<Local> }
+pub struct F<'a, 'tcx> { pub cx: &'a Cx<'tcx>, pub body: Body<'tcx>, pub loc: Vec<Option<V>>, pub split: FxHashMap<Local, (V, V)>, pub f: Func, pub cur: Vec<S>, bare: FxHashSet<Local>, caller: Option<V>, discr_of: FxHashMap<Local, Ty<'tcx>>, at: Location, dead_after: FxHashSet<(Location, Local)>, /** the Promise of the last `()`-returning JS async call */ pub promise: Option<V>, /** references to plain values chosen to keep a pointer (refaddr.rs) */ side_set: FxHashSet<Local>, /** this function's parameters that receive a pointer, and whether it returns one, instead of the value (refaddr.rs plan) */ ptr_params: FxHashSet<usize>, ptr_ret: bool, /** references to plain values (kept as the value) whose address is taken: a variable with their pointer */ addr_of: FxHashMap<Local, V>, /** tuples built once from their elements, for `rust-call` arguments (refaddr.rs `Defs::tuples`) */ tuples: FxHashMap<Local, Vec<crate::refaddr::Src>>, /** fields of local aggregates whose reference keeps a pointer (refaddr.rs `Node::Field`), and a variable with it */ field_set: FxHashSet<(Local, FieldIdx)>, field_side: FxHashMap<(Local, FieldIdx), V>, /** raw pointers to fields made as a `SubField` (refaddr.rs `Defs::raw_fields`) */ raw_fields: FxHashSet<Local>, /** aggregate locals a raw pointer is made to (or into), never moved out whole: assigned whole in place (`whole_in_place`) */ inplace: FxHashSet<Local> }
 #[derive(Clone, Debug)]
 pub struct Pl<'tcx> { pub e: E, pub ty: Ty<'tcx>, pub variant: Option<VariantIdx> }
 
@@ -726,8 +736,11 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             }
             if let Some((ProjectionElem::Deref, rest)) = proj.split_last() {
                 let src = self.place_n(p.local, rest)?;
-                if matches!(cx.kind(src.ty), Kind::Ref(_)) && !cx.is_slot(pl.ty) || matches!(cx.kind(cx.peel(pl.ty)), Kind::Arr(..)) || (rest.is_empty() && self.bare.contains(&p.local)) {
-                    cx.flag(pl.ty, |c| c.set = true);
+                // (through a raw pointer to a local, whose place is the local's own variable (`base.write(v)` with
+                // `base = &raw mut v`): in place too, as pointers into its fields must see the write)
+                let whole_local = matches!(cx.kind(src.ty), Kind::Raw(_)) && matches!(pl.e, E::Var(_)) && !cx.is_slot(pl.ty);
+                if matches!(cx.kind(src.ty), Kind::Ref(_)) && !cx.is_slot(pl.ty) || matches!(cx.kind(cx.peel(pl.ty)), Kind::Arr(..)) || (rest.is_empty() && self.bare.contains(&p.local)) || whole_local {
+                    cx.flag_set(pl.ty);
                     let s = match cx.kind(cx.peel(pl.ty)) { Kind::Arr(..) => S::Expr(call("$setArr", vec![unarr(pl.e), v])), _ => S::Expr(mcall(pl.e, "$set", vec![v])) };
                     self.cur.push(s);
                     return Ok(());
@@ -735,6 +748,12 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             }
         }
         if pl.e == v { return Ok(()) }
+        // (a whole aggregate local that a raw pointer may point into: written in place once it has its object)
+        if p.projection.is_empty() && self.inplace.contains(&p.local) && matches!(pl.e, E::Var(_)) {
+            let f = match cx.kind(cx.peel(pl.ty)) { Kind::Arr(..) => "$inPlaceArr", _ => { cx.flag_set(pl.ty); "$inPlace" } };
+            self.cur.push(S::Assign(pl.e.clone(), call(f, vec![pl.e, v])));
+            return Ok(());
+        }
         if matches!(pl.e, E::Call(..)) { self.cur.push(S::Expr(call("$setArr", vec![unarr(pl.e), v]))); return Ok(()) }
         self.cur.push(S::Assign(pl.e, v));
         Ok(())
@@ -1786,7 +1805,7 @@ pub fn function<'tcx>(cx: &Cx<'tcx>, inst: Instance<'tcx>, name: &str) -> R<Out>
     let tuples = std::mem::take(&mut rdefs.tuples);
     let raw_fields = std::mem::take(&mut rdefs.raw_fields);
     let field_set = cx.ref_plan.as_ref().and_then(|p| p.fields.get(&inst).cloned()).unwrap_or_default();
-    let mut f = F { cx, body, side_set, ptr_params, ptr_ret, tuples, field_set, field_side: Default::default(), raw_fields, loc: vec![None; nl], split: Default::default(), bare: Default::default(), caller: None, discr_of: Default::default(), at: Location::START, dead_after: Default::default(), promise: None, cur: vec![], addr_of: Default::default(),
+    let mut f = F { cx, body, side_set, ptr_params, ptr_ret, tuples, field_set, field_side: Default::default(), raw_fields, inplace: Default::default(), loc: vec![None; nl], split: Default::default(), bare: Default::default(), caller: None, discr_of: Default::default(), at: Location::START, dead_after: Default::default(), promise: None, cur: vec![], addr_of: Default::default(),
         f: Func { big_fields: Default::default(), tags: Default::default(), fields: Default::default(), name: name.into(), params: vec![], vars: vec![], blocks: vec![], comment: String::new(), is_async: matches!(inst.def, InstanceKind::Item(d) if tcx.codegen_fn_attrs(d).link_section.is_some_and(|s| s.as_str() == "js:async")) } };
     for l in 0..nl { let l = Local::from_usize(l); f.f.vars.push(VarInfo::default()); let t = f.ty(l); if let Kind::Unsupported(m) = cx.kind(t) { if cx.sized(t) { return Err(m) } } if !(cx.sized(t) && cx.void(t)) { f.loc[l.as_usize()] = Some(l.as_usize()) } if let Kind::Big(n, sg) = f.k(t) { f.f.vars[l.as_usize()].big = if sg { -(n as i16) } else { n as i16 } } if matches!(cx.kind(t), Kind::Slice(_)) { f.f.vars[l.as_usize()].slice = true } }
     // names from debug info
@@ -1803,6 +1822,7 @@ pub fn function<'tcx>(cx: &Cx<'tcx>, inst: Instance<'tcx>, name: &str) -> R<Out>
         }
     }
     analyze(&mut f);
+    f.inplace = whole_in_place(&f);
     f.dead_after = dead_after(&f.body);
     // parameters
     let argc = f.body.arg_count;
@@ -1902,6 +1922,33 @@ pub fn function<'tcx>(cx: &Cx<'tcx>, inst: Instance<'tcx>, name: &str) -> R<Out>
     for (t, c) in cs { for v in c.variants { let k = format!("{}.{}", c.name, t.ty_adt_def().unwrap().variant(v).name); f.f.fields.insert(k.clone(), cx.fields(t, v).into_iter().filter(|x| !cx.void(x.1)).map(|x| x.0).collect()); f.f.tags.insert(k, cx.discr(t, v)); } }
     optimize(&mut f.f);
     Ok(Out::Fun(f.f))
+}
+
+/// Aggregate locals that a raw pointer is made to or into (`&raw mut v`, `&raw mut v.b[1]`) and that are never moved out
+/// whole. Natively, assigning the whole local writes its memory, which the pointer sees; here the local's object is
+/// written in place (`$set`) rather than replaced, once it has one. (Not for one moved out: a move shares the object,
+/// which an in-place write would change under the new owner. A safe reference can't outlive an assignment to its local.)
+fn whole_in_place<'tcx>(f: &F<'_, 'tcx>) -> FxHashSet<Local> {
+    use mir::visit::Visitor;
+    let cx = f.cx;
+    struct V<'a, 'tcx> { body: &'a Body<'tcx>, cx: &'a Cx<'tcx>, raw: FxHashSet<Local>, moved: FxHashSet<Local> }
+    impl<'a, 'tcx> Visitor<'tcx> for V<'a, 'tcx> {
+        fn visit_rvalue(&mut self, r: &Rvalue<'tcx>, l: Location) {
+            if let Rvalue::RawPtr(_, q) = r { if !q.projection.iter().any(|e| matches!(e, ProjectionElem::Deref)) { self.raw.insert(q.local); } }
+            self.super_rvalue(r, l)
+        }
+        fn visit_operand(&mut self, o: &Operand<'tcx>, l: Location) {
+            match o {
+                Operand::Move(p) if p.projection.is_empty() => { self.moved.insert(p.local); }
+                Operand::Copy(p) if p.projection.is_empty() && !self.cx.copyable(self.body.local_decls[p.local].ty) => { self.moved.insert(p.local); }
+                _ => {}
+            }
+            self.super_operand(o, l)
+        }
+    }
+    let mut v = V { body: &f.body, cx, raw: Default::default(), moved: Default::default() };
+    v.visit_body(&f.body);
+    v.raw.into_iter().filter(|l| !v.moved.contains(l) && l.as_usize() > f.body.arg_count && { let t = f.body.local_decls[*l].ty; cx.sized(t) && cx.ind(t) && !cx.is_slot(t) && !cx.void(t) }).collect()
 }
 
 /// Which locals need a cell, which overflow pairs can be split, which raw pointers are plain objects.

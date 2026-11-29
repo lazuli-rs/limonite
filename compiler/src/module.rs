@@ -177,7 +177,16 @@ fn class_text<'tcx>(cx: &Cx<'tcx>, t: Ty<'tcx>, c: &Class) -> String {
             if let Some(fs) = COPY.with(|x| x.borrow().get(&c.name).cloned()) {
                 o += &format!("  static $copy(o) {{\n    return new {}({});\n  }}\n", c.name, fs.iter().map(|(n, sl)| if *sl { format!("o.{n}.slice()") } else { format!("o.{n}") }).collect::<Vec<_>>().join(", "));
             }
-            if c.set { o += "  $set(o) {\n"; for p in &ps { if split.contains_key(*p) { o += &format!("    this.{p}$lo = o.{p}$lo;\n    this.{p}$hi = o.{p}$hi;\n") } else { o += &format!("    this.{p} = o.{p};\n") } } o += "  }\n" }
+            // (an array field is overwritten in place, as its memory is natively: a pointer into it sees the new elements;
+            // a blank of uninitialized memory has none yet)
+            // (so is a struct field, through its own `$set` (cg.rs `flag_set`); not a TypeId, one array shared by every
+            // copy, `share_type_ids`)
+            let field_kind = |p: &str| fs.iter().find(|f| f.0 == p).filter(|f| !cx.is_type_id(f.1)).map(|f| cx.kind(cx.peel(f.1)));
+            if c.set { o += "  $set(o) {\n"; for p in &ps { if split.contains_key(*p) { o += &format!("    this.{p}$lo = o.{p}$lo;\n    this.{p}$hi = o.{p}$hi;\n") } else { match field_kind(p) {
+                Some(Kind::Arr(..)) => o += &format!("    if (this.{p} === undefined || this.{p} === o.{p}) this.{p} = o.{p}; else $setArr(this.{p}, o.{p});\n"),
+                Some(Kind::Struct) => o += &format!("    if (this.{p} === undefined || this.{p} === o.{p}) this.{p} = o.{p}; else this.{p}.$set(o.{p});\n"),
+                _ => o += &format!("    this.{p} = o.{p};\n"),
+            } } } o += "  }\n" }
             // used through raw pointers: the number at offset 0, for a pointer cast to that number's type
             if c.raw {
                 let all = cx.fields(t, FIRST_VARIANT);
