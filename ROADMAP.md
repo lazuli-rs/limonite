@@ -14,10 +14,10 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
 
 ## Correctness
 
-* **Addresses inside arrays and structs, the cases left** (docs/ADDRESSES.md, "Left out" and "Risks"): a bare
-  reference to an array's element that the analysis didn't follow (exports, JS imports, references stored in memory)
-  still gets the object's own address, silently; and a `Vec` that grows past its first address range can share
-  addresses with the next allocation.
+* **Addresses inside arrays and structs, the case left** (docs/ADDRESSES.md, "Left out"; `pending/addr_stored.rs`): a
+  reference to an array's element that the analysis didn't follow (stored in memory and read back, or from JS through
+  an export or import) still gets the object's own address, silently. Not seen in the survey; a per-type pointer form
+  would fix it.
 
 * **`Box<String>::clone()`** compiles to `undefined.$v = $owned(..)` and throws (`Box::new(String::from("hi")).clone()`).
 

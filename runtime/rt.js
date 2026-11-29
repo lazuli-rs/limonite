@@ -327,7 +327,8 @@ function knownAddr(p) {
   if (p instanceof SubField || p instanceof SameAt) { const a = knownAddr(p.p); return a === undefined ? undefined : a + p.at; }
   if (p instanceof Elem) {
     if (ArrayBuffer.isView(p.b)) { const a = addrs.get(p.b.buffer); return a === undefined ? undefined : a + p.b.byteOffset + p.o * p.b.BYTES_PER_ELEMENT; }
-    const a = addrs.get(p.b); return a === undefined ? undefined : a + p.o * (strides.get(p.b) ?? 16);
+    // (past its range, it is placed again when asked: not known yet)
+    const a = addrs.get(p.b), s = strides.get(p.b) ?? 16, n = spans.get(p.b); return a === undefined || n !== undefined && (p.o + 1) * s > n ? undefined : a + p.o * s;
   }
   return undefined;
 }
@@ -351,9 +352,10 @@ const addrs = new WeakMap();
 // for without one, the stride is 16 until a size is known. A size that disagrees with what was used before, or comes
 // after addresses were given at 16, stops the program: two strides would give one element two addresses.
 const strides = new WeakMap(), at16 = new WeakSet();
-// objects that are an array's elements, at the slot address last computed for them: a bare reference to one (the
-// object itself) gives that address, so it agrees with the element's pointer. Moved to another slot, the object gets
-// that slot's address when it is next asked for there, as natively a moved value is somewhere else.
+// objects that are an array's elements, at the slot last asked for them ([array, index]): a bare reference to one (the
+// object itself) gives that slot's address while the object is still there, so it agrees with the element's pointer
+// (and follows the array when it moves). Moved elsewhere, the object gets its new slot's address when that is asked
+// for, as natively a moved value is somewhere else, and its own until then.
 const slotOf = new WeakMap();
 function strideOf(b, size) {
   const s = strides.get(b);
@@ -366,8 +368,20 @@ function strideOf(b, size) {
   strides.set(b, size);
   return size;
 }
-// the range an array's addresses take: room for it to grow in place (a Vec's array grows; natively it would move)
-const arraySpan = (b, s) => Math.max(2 * (b.length + 1), 16) * s;
+// the range an array's addresses take (bytes): room for it to grow in place, twice its length. A Vec's array grows in
+// place; natively it would move, so an element past the range moves the array to a new one (`arrayBase`), rather than
+// share addresses with the next allocation
+const arraySpan = (b, s, o) => Math.max(2 * (Math.max(b.length, o) + 1), 16) * s;
+const spans = new WeakMap();
+function arrayBase(b, s, o) {
+  const a = addrs.get(b), n0 = spans.get(b);
+  // (an array pinned at an address, `$slice` of one, or placed as a whole: it stays where it is)
+  if (a !== undefined && (n0 === undefined || (o + 1) * s <= n0)) return a;
+  if (a !== undefined) release(b, n0);
+  const n = arraySpan(b, s, o), at = place(b, n);
+  spans.set(b, n);
+  return at;
+}
 let nextAddr = 0x10000;
 // every placed value by its address, so an address can be turned back into a pointer (exposed provenance).
 // The sorted list of addresses is built only when such a lookup needs it.
@@ -449,17 +463,19 @@ export function $addrOf(p, size, inline) {
     if (ArrayBuffer.isView(p.b)) return place(p.b.buffer, p.b.buffer.byteLength) + p.b.byteOffset + p.o * p.b.BYTES_PER_ELEMENT;
     const w = viewOf.get(p.b);
     if (w !== undefined) return place(w.k.buf, w.k.buf.byteLength) + w.o + p.o * w.size;
-    const s = strideOf(p.b, size), a = place(p.b, arraySpan(p.b, s)) + p.o * s;
+    const s = strideOf(p.b, size), a = arrayBase(p.b, s, p.o) + p.o * s;
     // an object that is the element itself (`inline`: the pointee is a struct, not a Box or reference to one) is at
-    // its slot, so the object reached bare (`&v[i]`, kept as the object) gives the same address from now on
-    if (inline) { const v = p.b[p.o]; if (typeof v === "object" && v !== null) slotOf.set(v, a); }
+    // its slot, so the object reached bare (`&v[i]`, kept as the object) gives that slot's address from now on
+    if (inline) { const v = p.b[p.o]; if (typeof v === "object" && v !== null) slotOf.set(v, [p.b, p.o]); }
     return a;
   }
   if (p instanceof SubField) return ($addrOf(p.p, p.n, 1) + p.at) >>> 0;
   if (p instanceof SameAt) return ($addrOf(p.p, p.n) + p.at) >>> 0;
   if (p instanceof FieldRef) { let h = 0; for (const c of p.k) h = (h * 31 + c.charCodeAt(0)) & 255; return place(p.o, 16) + 4 + h * 4; }
   if (typeof p === "function") { const a = place(p, 16); fnAt.set(a, p); return a; }
-  return slotOf.get(p) ?? place(p, 2048);
+  const e = slotOf.get(p);
+  if (e !== undefined && e[0][e[1]] === p) { const s = strides.get(e[0]) ?? 16; return arrayBase(e[0], s, e[1]) + e[1] * s; }
+  return place(p, 2048);
 }
 // functions by the address they were given, so that one kept as an integer can be called again
 const fnAt = new Map();

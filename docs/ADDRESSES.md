@@ -147,12 +147,12 @@ Step 4 costs what docs/REFERENCES.md's work costs: nothing for programs whose pl
 * **Growing arrays.** A `Vec`'s JS array grows in place, past the range reserved for it. Natively a reallocation moves
   the elements to a new address, and old pointers are dead. Here the array keeps its start, so addresses past the
   reserved range could meet another allocation's. Built: a range of twice the array's length when first placed (at
-  least 16 elements, rt.js `arraySpan`); an array that grows past that can share addresses with the next allocation.
-  A new range when it outgrows its own (its elements' addresses change, as natively) would close it.
+  least 16 elements, rt.js `arraySpan`), and an element asked for past it moves the array to a new range (`arrayBase`),
+  as natively a growing Vec moves (`tests/addr_grow.rs`, 2026-11-29). Addresses given before then are the old range's,
+  which natively are dead.
 * **Moves.** An object moved to another slot (`swap`, `sort`) is at a new address natively. The slot rule gives that
-  (the address is the slot's), but the slot map keeps the old slot until the new one is asked for: a bare reference to
-  the moved object asked first gets its old slot's address. An object moved out of an array (`pop`, `remove`) keeps
-  its last slot's address.
+  (the address is the slot's). The slot map records the slot (array, index), and a bare reference uses it only while
+  the object is still there; moved, the object has its own address until its new slot's is asked for.
 * **Forms disagreeing across calls**: as for plain values, one plan for the whole program, and `$refPtr` checks
   while the work is in progress.
 
@@ -166,5 +166,7 @@ Step 4 costs what docs/REFERENCES.md's work costs: nothing for programs whose pl
   at every store would cost every program. What makes this rare: the analysis follows references through calls,
   returns, indexing, iterators, function pointers and `dyn` methods; it gives up only at exports and JS imports and
   at references stored in memory.
-* References stored in memory and read back before their address is taken, as in docs/REFERENCES.md.
+* References stored in memory and read back before their address is taken, as in docs/REFERENCES.md
+  (`pending/addr_stored.rs`). Not seen in the survey. A fix: for a struct type whose stored references' addresses are
+  used, every `&P` in the program in pointer form (rep.rs), at a cost only those types pay; a design of its own.
 * Zero-sized values (`ZstAddr`).
