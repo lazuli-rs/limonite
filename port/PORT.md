@@ -38,6 +38,9 @@ tested on real code.
 |---|---|---|
 | `queue_microtask(f)` | `queueMicrotask` | a FIFO queue, drained before each timer callback |
 | `set_timeout(f, ms)`, `clear_timeout(&t)` | `setTimeout`, `clearTimeout` | timers by due time, then by order set; below 1 ms is 1 ms (Node) |
+| `set_interval(f, ms)`, `clear_interval(&i)` | `setInterval`, `clearInterval` | a timer set again one period after each run was due (or now, if that has passed); clearable from its own callback |
+| `Timeout::unref()`, `Interval::unref()` | Node's `unref()` (a browser has none) | the timer no longer keeps `run()` (and `test_async`) going; it still runs when due before the loop ends |
+| `Date::now()` | `Date.now()`, the global's at each call (fake timers see it) | the system clock, in whole milliseconds |
 | `run()` | nothing (the host's loop) | runs the loop until nothing is left |
 | `run_ready()`, `set_waker(f)` | nothing (the host's loop) | one non-blocking step for a host that owns the loop (a window): microtasks and due timers, returning when the next timer is due; the waker hears queued work |
 | `Promise<T>`: `new`, `with_resolvers`, `resolve`, `reject`, `then`, `then_ok`, `catch`, `finally` | the JS Promise, holding Rust values as they are | the ECMAScript algorithm: reactions as jobs, resolving functions, the job that adopts another promise |
