@@ -18,9 +18,6 @@ Each was written from its row of docs/TORTURE.md, Miri-clean on i686, and is unc
   past the first row, the arrays not flattened as DESIGN 3.2 says), `t03` A12 (**silent**: addresses inside nested
   arrays), `t07_byte_views` (**silent**: `swap` on a `[[u8; 4]]` view of `[u32]` does nothing), `t24` exposed
   provenance into a nested array.
-* **Raw allocation.** `t01_minivec`: `realloc` of a block of structs loses the old elements (**silent**),
-  `sort_unstable` over an `alloc`ed `[u64]` duplicates elements (**silent**), `NonNull::dangling()` in a generic fn
-  refused.
 * **Field pointers and container_of.** `t03` A5 (**silent**: a pointer into an array field, stale after a whole-struct
   write), A10 (back to the struct from a field: refused for a local, **silent** `undefined` from an array field's
   element, refused two levels up), `t22_intrusive_list` (a field that is a struct; a scalar field of a local), A16
@@ -43,4 +40,4 @@ Each was written from its row of docs/TORTURE.md, Miri-clean on i686, and is unc
   differ, neither of which std promises.
 
 Fixed by these tests: BTreeMap's mutable iterators (`t28`), `ptr::read` of an element (A6), one type with two
-instances of a generic trait sharing a vtable (`t21`), NaN constants' sign and payload (`t17`), `{}` of a `&mut` to a number printing `[object Object]` (`t04`), unsigned-repr enums in signed arrays, 64- and 128-bit-repr enums' casts, arrays of structs as bytes, `read_unaligned` of a struct (`tests/enumrepr.rs`).
+instances of a generic trait sharing a vtable (`t21`), NaN constants' sign and payload (`t17`), `{}` of a `&mut` to a number printing `[object Object]` (`t04`), unsigned-repr enums in signed arrays, 64- and 128-bit-repr enums' casts, arrays of structs as bytes, `read_unaligned` of a struct (`tests/enumrepr.rs`), `realloc` of a block of structs, a sort over an `alloc`ed `[u64]`, `NonNull::dangling()` in a generic fn (`t01`, `tests/rawblocks.rs`).

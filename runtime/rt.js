@@ -173,6 +173,8 @@ export function $bytesToStructs(u8, L, n) { const k = new Block(u8.slice().buffe
 // A byte pointer to a struct. `ro` (from a *const cast) lets it hand out copies of its bytes as arrays.
 export function $bytesOf(p, L, ro) {
   if (p === null || p instanceof Addr || p instanceof Off || p instanceof Copied) return $pun(p);
+  // (a struct in raw memory: its bytes are that memory's, with the objects it holds, as realloc and copies need)
+  if (p instanceof BlkPtr) return new BlkPtr(p.k, p.o, $D.Uint8Array, 1);
   const v = new PunPtr(p, L, 0, $D.Uint8Array, 1); v.ro = ro; return v;
 }
 const byteRun = (n) => ({ n, get: (k, o) => k.u8.slice(o, o + n), set: (k, o, x) => { k.u8.set(x, o); } });
@@ -570,8 +572,21 @@ export function $copy(s, d, n, dupe = false) {
     if (moved.length) { objSlots = true; const r = block(m.buf); for (const [i, v] of moved) vals(r).set(q + i, v); }
     return;
   }
-  // one side holds objects (a JS array, a field, a cell): raw memory on the other side is read as object slots
-  if (!x !== !y && !(s instanceof PunPtr) && !(d instanceof PunPtr)) { s = raw(s); d = raw(d); }
+  // one side holds values (a JS array, a field, a cell), the other is raw memory: numbers are written and read as its
+  // bytes (a sort's element kept in a local and put back, over an alloc'ed [u64]); objects as its object slots
+  if (!x !== !y && !(s instanceof PunPtr) && !(d instanceof PunPtr)) {
+    const plain = (v) => v === undefined || v === null || (typeof v !== "object" && typeof v !== "function");
+    if (x === null) {
+      const vs = []; for (let i = 0; i < n; i++) vs.push($padd(s, i).$v);
+      if (vs.every(plain)) { for (let i = 0; i < n; i++) $padd(d, i).$v = vs[i]; return; }
+    } else {
+      const [k, o, a] = x, len = n * a;
+      const objs = !!k.vals?.size && [...k.vals.keys()].some((i) => i >= o && i < o + len);
+      let fits = !objs; for (let i = 0; fits && i < n; i++) fits = plain($padd(d, i).$v);
+      if (fits) { const vs = []; for (let i = 0; i < n; i++) vs.push($padd(s, i).$v); for (let i = 0; i < n; i++) $padd(d, i).$v = vs[i]; return; }
+    }
+    s = raw(s); d = raw(d);
+  }
   if (s instanceof Elem && d instanceof Elem && !ArrayBuffer.isView(s.b)) {
     const f = dupe ? dup : (v) => v;
     if (s.b === d.b && s.o < d.o) for (let i = n - 1; i >= 0; i--) d.b[d.o + i] = f(s.b[s.o + i]);

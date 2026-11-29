@@ -987,6 +987,8 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             (Kind::EnumNum, Kind::Big(..)) => self.int_cast(e, &Kind::Num(32, cx.enum_signed(cx.peel(from)), false), &t)?,
             (Kind::Big(..), Kind::EnumNum) => self.int_cast(e, &f, &Kind::Num(32, cx.enum_signed(cx.peel(to)), false))?,
             (Kind::Num(32, false, false), Kind::Raw(c)) => if e == num(0) { E::Null } else { let _ = c; call("$addr", vec![e]) },
+            // (core's `Alignment`, a fieldless enum of powers of two, as a dangling pointer: `NonNull::dangling()`)
+            (Kind::EnumNum, Kind::Raw(_)) if cx.layout(from).size.bytes() == 4 => call("$addr", vec![e]),
             // (core's `ptr.addr()`, which `NonNull::new` uses to test for null: a made-up address answers too)
             (Kind::Raw(a) | Kind::Ref(a), Kind::Num(32, false, false)) => call("$addrOf", cx.addr_args(vec![e], *a)),
             (Kind::Raw(a) | Kind::Ref(a), Kind::Num(..) | Kind::Big(..)) => self.int_cast(call("$addrOf", cx.addr_args(vec![e], *a)), &Kind::Num(32, false, false), &t)?,
