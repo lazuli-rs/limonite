@@ -38,7 +38,8 @@ pub struct Cx<'tcx> {
     pub classes: RefCell<FxIndexMap<Ty<'tcx>, Class>>,
     pub methods: RefCell<FxHashMap<DefId, String>>,
     pub method_names: RefCell<FxHashSet<String>>,
-    pub vtables: RefCell<FxHashMap<(Ty<'tcx>, Option<DefId>), String>>,
+    /// vtables by type and trait, the trait with its arguments (one type may implement `Put<u32>` and `Put<bool>`)
+    pub vtables: RefCell<FxHashMap<(Ty<'tcx>, Option<ty::ExistentialTraitRef<'tcx>>), String>>,
     pub zombies: RefCell<Vec<String>>,
     pub fmt: RefCell<Option<Ty<'tcx>>>,
     pub loc_ty: RefCell<Option<Ty<'tcx>>>,
@@ -280,10 +281,10 @@ impl<'tcx> Cx<'tcx> {
         n
     }
     pub fn vtable(&self, t: Ty<'tcx>, principal: Option<ty::PolyExistentialTraitRef<'tcx>>) -> R<E> {
-        let key = (t, principal.map(|p| p.skip_binder().def_id));
+        let key = (t, principal.map(|p| self.tcx.erase_and_anonymize_regions(self.tcx.instantiate_bound_regions_with_erased(p))));
         if let Some(n) = self.vtables.borrow().get(&key) { return Ok(glob(n)) }
         let mut f: Vec<(String, E)> = vec![];
-        let name = self.fresh(&format!("{}${}", self.short(t), key.1.map(|d| self.tcx.item_name(d).to_string()).unwrap_or("Any".into())));
+        let name = self.fresh(&format!("{}${}", self.short(t), principal.map(|p| self.tcx.item_name(p.skip_binder().def_id).to_string()).unwrap_or("Any".into())));
         self.vtables.borrow_mut().insert(key, name.clone());
         if self.drop_matters(t) { f.push(("$drop".into(), glob(&self.fn_name(Instance::resolve_drop_glue(self.tcx, t))))) }
         let l = self.layout(t);

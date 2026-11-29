@@ -3,7 +3,44 @@
 `node harness/run.mjs pending/` runs them; the default harness run leaves them out.
 
 * `pending/*.rs`: programs a change in progress is to make agree with their native build. Each moves to `tests/`
-  when it does. Today: `addr_stored.rs`, the case docs/ADDRESSES.md leaves (references stored in memory).
+  when it does. Today: `addr_stored.rs`, the case docs/ADDRESSES.md leaves (references stored in memory), and the
+  torture tests of docs/TORTURE.md that don't agree yet (below).
 * `pending/loud/*.rs`: programs the JS must stop on, with the error their first line names (`// loud: <text>`),
   however they run natively: what a design leaves refused on purpose. None today (docs/REFERENCES.md's, through
   function pointers and `dyn` methods, get their answers since docs/ADDRESSES.md step 5, and moved to `tests/`).
+
+## The torture tests that don't agree yet (2026-11-29)
+
+Each was written from its row of docs/TORTURE.md, Miri-clean on i686, and is unchanged; what it found, by area.
+**Silent** marks a wrong value with no error, the worst kind (docs/DESIGN.md 3.1's contract).
+
+* **Arrays of arrays and byte views.** `t06_flat_arrays` (**silent**: `as_flattened` and a cast to `[f32; 4]` read
+  past the first row, the arrays not flattened as DESIGN 3.2 says), `t03` A12 (**silent**: addresses inside nested
+  arrays), `t07_byte_views` (**silent**: `swap` on a `[[u8; 4]]` view of `[u32]` does nothing), `t24` exposed
+  provenance into a nested array.
+* **Raw allocation.** `t01_minivec`: `realloc` of a block of structs loses the old elements (**silent**),
+  `sort_unstable` over an `alloc`ed `[u64]` duplicates elements (**silent**), `NonNull::dangling()` in a generic fn
+  refused.
+* **Field pointers and container_of.** `t03` A5 (**silent**: a pointer into an array field, stale after a whole-struct
+  write), A10 (back to the struct from a field: refused for a local, **silent** `undefined` from an array field's
+  element, refused two levels up), `t22_intrusive_list` (a field that is a struct; a scalar field of a local), A16
+  (copying a struct holding a Box as bytes).
+* **Pointers through map_addr.** `t24_tagged_ptrs`: a field write through a `map_addr`'d pointer is lost (**silent**),
+  a tagged element pointer untagged later can't be read, `offset_from` after `map_addr`, `NonNull::addr`/`map_addr`
+  refused.
+* **Strings.** `t37_strforms`: a pointer from `as_mut_vec().as_ptr()` after `reserve` reads stale bytes (**silent**).
+* **Unions and transmutes.** `t08_unions`: a whole-array write to a union field emits invalid JS, a union with a
+  struct member loses punning (**silent**), a u128 union fails, an f32 signaling NaN in a union is quieted.
+  `t09_nullable_niches`, `t10_nested_options` (**silent**: `[Option<Option<Tri>>; 3]` as bytes), `t13_numeric_enums`
+  (**silent**: unsigned-repr enums in signed typed arrays; `#[repr(u64)]`/`i128` enums), `t11_option_slices`
+  (`Option::as_slice`, `next_chunk` on `filter_map`): transmutes and byte reads refused or wrong.
+* **Formatting.** `t04_replace_take_swap`: `{}` of a `&mut` to a scalar prints `[object Object]` (**silent**);
+  `t08`: an f64 tie printed with JS's rounding (`100.00003051757812`, natively `...813`).
+* **Rc of a slice.** `t19_rc_unsized`: `Rc::make_mut`/`Arc::make_mut` on `[T]` refused (`UniqueRcUninit::new`
+  writes its header through raw bytes).
+* **Known.** `t23_arena_graph`: references stored in memory (docs/ADDRESSES.md "Left out", `addr_stored.rs`).
+* **Unspecified natively.** `t26_inplace`: every value agrees; `collect`'s capacities and in-place buffer reuse
+  differ, neither of which std promises.
+
+Fixed by these tests: BTreeMap's mutable iterators (`t28`), `ptr::read` of an element (A6), one type with two
+instances of a generic trait sharing a vtable (`t21`), NaN constants' sign and payload (`t17`).

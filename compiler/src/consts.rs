@@ -111,6 +111,10 @@ impl<'tcx> Cx<'tcx> {
             Kind::Void => E::Undef,
             Kind::Bool => match self.bytes(s, off, 1) { Some(b) => E::Bool(b != 0), None => E::Undef },
             Kind::Num(bits, signed, float) => match self.bytes(s, off, bits as u64 / 8) { None => E::Undef, Some(b) => match (bits, signed, float) {
+                // (a NaN with a sign or payload of its own, made from its bits as `from_bits` is at run time: JS's `NaN` has
+                // one, the canonical quiet NaN, and the bits are observable, `to_bits`, `total_cmp`)
+                (32, _, true) if f32::from_bits(b as u32).is_nan() && b as u32 != 0x7fc0_0000 => crate::js::call("$u32f", vec![num(b as u32)]),
+                (64, _, true) if f64::from_bits(b as u64).is_nan() && b as u64 != 0x7ff8_0000_0000_0000 => crate::js::call("$u64f", vec![E::Big((b as u64).to_string())]),
                 (32, _, true) => E::Num(f32::from_bits(b as u32) as f64),
                 (64, _, true) => E::Num(f64::from_bits(b as u64)),
                 (8, true, _) => num(b as u8 as i8), (16, true, _) => num(b as u16 as i16), (32, true, _) => num(b as u32 as i32),
