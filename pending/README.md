@@ -34,8 +34,7 @@ Each was written from its row of docs/TORTURE.md, Miri-clean on i686, and is unc
   `t09_nullable_niches`, `t10_nested_options` (**silent**: `[Option<Option<Tri>>; 3]` as bytes), `t13_numeric_enums`
   (**silent**: unsigned-repr enums in signed typed arrays; `#[repr(u64)]`/`i128` enums), `t11_option_slices`
   (`Option::as_slice`, `next_chunk` on `filter_map`): transmutes and byte reads refused or wrong.
-* **Formatting.** `t04_replace_take_swap`: `{}` of a `&mut` to a scalar prints `[object Object]` (**silent**);
-  `t08`: an f64 tie printed with JS's rounding (`100.00003051757812`, natively `...813`).
+* **Formatting.** `t08`: an f64 tie printed with JS's rounding (`100.00003051757812`, natively `...813`).
 * **Rc of a slice.** `t19_rc_unsized`: `Rc::make_mut`/`Arc::make_mut` on `[T]` refused (`UniqueRcUninit::new`
   writes its header through raw bytes).
 * **Known.** `t23_arena_graph`: references stored in memory (docs/ADDRESSES.md "Left out", `addr_stored.rs`).
@@ -43,4 +42,4 @@ Each was written from its row of docs/TORTURE.md, Miri-clean on i686, and is unc
   differ, neither of which std promises.
 
 Fixed by these tests: BTreeMap's mutable iterators (`t28`), `ptr::read` of an element (A6), one type with two
-instances of a generic trait sharing a vtable (`t21`), NaN constants' sign and payload (`t17`).
+instances of a generic trait sharing a vtable (`t21`), NaN constants' sign and payload (`t17`), `{}` of a `&mut` to a number printing `[object Object]` (`t04`).

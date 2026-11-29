@@ -303,9 +303,10 @@ pub fn shim<'tcx>(f: &mut F<'_, 'tcx>, key: &'static str, inst: Instance<'tcx>, 
         | "core::fmt::rt::Argument::new_binary" | "core::fmt::rt::Argument::new_octal" | "core::fmt::rt::Argument::new_lower_exp" | "core::fmt::rt::Argument::new_upper_exp" | "core::fmt::rt::Argument::new_pointer" => {
             let t = t0.unwrap();
             let (tr, m) = match key.rsplit("new_").next().unwrap() { "display" => ("Display", 0), "debug" => ("Debug", 1), "lower_hex" => ("LowerHex", 2), "upper_hex" => ("UpperHex", 2), "binary" => ("Binary", 2), "octal" => ("Octal", 2), "lower_exp" => ("LowerExp", 2), "upper_exp" => ("UpperExp", 2), _ => ("Pointer", 2) };
-            let mut inner = t;
-            while let ty::Ref(_, i, _) = inner.kind() { inner = *i }
-            let by_val = t == inner || matches!(cx.kind(a[0].1), Kind::RefVal(_) | Kind::Slice(_));
+            // (through references kept as their value only: a `&mut i32` is a pointer, its `$v` the number)
+            let (mut inner, mut as_value) = (t, true);
+            while let ty::Ref(_, i, _) = inner.kind() { if !matches!(cx.kind(inner), Kind::RefVal(_) | Kind::Slice(_)) { as_value = false } inner = *i }
+            let by_val = as_value && (t == inner || matches!(cx.kind(a[0].1), Kind::RefVal(_) | Kind::Slice(_)));
             let now = if !by_val || m > 1 { None } else {
                 match inner.kind() {
                     ty::Int(_) | ty::Uint(_) | ty::Bool => Some(FmtKind::Plain),
