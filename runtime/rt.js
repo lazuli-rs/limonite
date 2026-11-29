@@ -603,7 +603,7 @@ export function $copy(s, d, n, dupe = false) {
 }
 // a pointer to a whole array is the array itself, which has no `$v`: its elements are swapped
 const bareArr = (p) => Array.isArray(p) || (ArrayBuffer.isView(p) && !(p instanceof DataView));
-export function $swap(a, c) { const x = $read(a), y = $read(c); if (bareArr(a)) $setArr(a, y); else a.$v = y; if (bareArr(c)) $setArr(c, x); else c.$v = x; }
+export function $swap(a, c) { let x = $read(a); const y = $read(c); if (a instanceof Elem && windows.has(a.b)) x = x.slice(); if (bareArr(a)) $setArr(a, y); else a.$v = y; if (bareArr(c)) $setArr(c, x); else c.$v = x; }
 // the next of a vector iterator over zero-sized elements: whether there was one
 export const $step = (it) => (it.i < it.e ? (it.i++, true) : false);
 export function $swapN(a, c, n, size) {
@@ -628,7 +628,7 @@ export class Slice {
   swap(i, j, loc) {
     if (i >= this.len) $oob(i, this.len, loc);
     if (j >= this.len) $oob(j, this.len, loc);
-    const b = this.b, t = b[this.o + i];
+    const b = this.b, w = windows.has(b), t = w ? b[this.o + i].slice() : b[this.o + i];
     b[this.o + i] = b[this.o + j];
     b[this.o + j] = t;
   }
@@ -691,6 +691,16 @@ export function $vecFrom(p, cap) {
 }
 // views of raw memory as arrays, and where each starts (for its elements' addresses)
 const viewOf = new WeakMap();
+const windows = new WeakSet();
+function winView(p, n) {
+  const ix = (k) => (typeof k === "string" && /^\d+$/.test(k) ? +k : -1);
+  const v = new Proxy(new Array(n), {
+    get: (t, k, r) => { const i = ix(k); return i < 0 ? Reflect.get(t, k, r) : i < n ? p.b.subarray(p.o + i * p.n, p.o + (i + 1) * p.n) : undefined; },
+    set: (t, k, x) => { const i = ix(k); if (i < 0) return Reflect.set(t, k, x); if (i < n) p.b.set(x, p.o + i * p.n); return true; },
+  });
+  windows.add(v);
+  return v;
+}
 function blkView(p, n) {
   const C = p.d.ctor, obj = p.d === $D.obj, at = (i) => p.o + i * p.size;
   if (C && p.size === C.BYTES_PER_ELEMENT && p.o % p.size === 0) return new C(p.k.buf, p.o, n);
@@ -707,7 +717,9 @@ export function $slice(p, n) {
   if (p instanceof Elem) return new Slice(p.b, p.o, n);
   // a slice at a bare address (an empty one, or of zero-sized values) keeps that address for as_ptr()
   if (p instanceof Addr) { const b = []; addrs.set(b, p.a); return new Slice(b, 0, n); }
-  if (p instanceof ArrWin) return new Slice(Array.from({ length: n }, (_, i) => p.b.subarray(p.o + i * p.n, p.o + (i + 1) * p.n)), 0, n);
+  // (a slice of arrays over a run of numbers, `[[u8; 4]]` over `[u32]`: element i is a view of its bytes, and writing it
+  // writes them, so that swaps and copies reach the memory)
+  if (p instanceof ArrWin) return new Slice(winView(p, n), 0, n);
   // object slots with nothing stored yet are uninitialized memory (a sort's scratch buffer): they start empty
   // a slice of raw memory is a view of it (writes through `&mut [T]` must reach the memory): numbers as a typed array
   // on the same bytes, anything else as an array whose elements are the memory's slots
