@@ -32,17 +32,22 @@ fn ty(e: &E, vars: &[VarInfo]) -> Option<bool> {
         // type, but a widening cast (`v as i128`) is no code in JS, so a 64-bit variable can be an operand of a 128-bit
         // operation whose other operand is wider (`(f as i128) ^ (v as i128)`, found by fuzz/run.mjs). Two such values
         // combined with &, | or ^ still fit 64 bits; a literal, or a number made a BigInt, fits as well.
-        E::Bin("&" | "|" | "^", x, y) => if wide(x, vars) || wide(y, vars) { None } else {
-            match (ty(x, vars), ty(y, vars)) {
-                (Some(a), Some(c)) if a == c => Some(a),
-                (Some(a), None) if fits64(y, a) => Some(a),
-                (None, Some(c)) if fits64(x, c) => Some(c),
-                _ => None,
-            }
-        },
+        E::Bin("&" | "|" | "^", x, y) => both64(x, y, vars),
         E::Bin(">>", x, _) => ty(x, vars),
         // both sides: one may be something else (`Ok(v)` or an Err, an enum's value or its other variant), unless a literal
         E::Cond(_, x, y) => if wide(x, vars) || wide(y, vars) { None } else { match (ty(x, vars), ty(y, vars)) { (Some(a), _) if ty(y, vars).is_some() || big_lit(y).is_some() => Some(a), (None, Some(c)) if big_lit(x).is_some() => Some(c), _ => None } },
+        _ => None,
+    }
+}
+/// Two operands of one operation that both fit 64 bits, with one signedness (that signedness): both known to, or one
+/// known and the other a value that does (a literal, a number made a BigInt). An operand of a 128-bit operation can be
+/// a widened 64-bit variable beside a wider value (`(v as i128) < w`), as a widening cast is no code in JS.
+fn both64(x: &E, y: &E, vars: &[VarInfo]) -> Option<bool> {
+    if wide(x, vars) || wide(y, vars) { return None }
+    match (ty(x, vars), ty(y, vars)) {
+        (Some(a), Some(c)) if a == c => Some(a),
+        (Some(a), None) if fits64(y, a) => Some(a),
+        (None, Some(c)) if fits64(x, c) => Some(c),
         _ => None,
     }
 }
@@ -346,14 +351,15 @@ impl P<'_> {
                     } }
                 }
             }
-            E::Bin(op @ ("===" | "!=="), x, y) if ty(x, &self.f.vars).is_some() || ty(y, &self.f.vars).is_some() => {
+            // (compared as pairs only when both sides fit 64 bits with one signedness: `both64`)
+            E::Bin(op @ ("===" | "!=="), x, y) if both64(x, y, &self.f.vars).is_some() => {
                 if let (Some(a), Some(c)) = (self.lower_any(x), self.lower_any(y)) {
                     let e = if c.0 == num(0) && c.1 == num(0) { bin("===", bits("|", a.0, a.1), num(0)) } else { bin("&&", bin("===", a.0, c.0), bin("===", a.1, c.1)) };
                     return if *op == "===" { e } else { not(e) };
                 }
             }
-            E::Bin(op @ ("<" | ">" | "<=" | ">="), x, y) if ty(x, &self.f.vars).is_some() || ty(y, &self.f.vars).is_some() => {
-                let s = ty(x, &self.f.vars).or(ty(y, &self.f.vars)).unwrap();
+            E::Bin(op @ ("<" | ">" | "<=" | ">="), x, y) if both64(x, y, &self.f.vars).is_some() => {
+                let s = both64(x, y, &self.f.vars).unwrap();
                 if let (Some(a), Some(c)) = (self.lower_any(x), self.lower_any(y)) {
                     let (al, ah, cl, ch) = (self.tmp(a.0), self.tmp(a.1), self.tmp(c.0), self.tmp(c.1));
                     let w = |e: E| if s { e } else { u32_(e) };
