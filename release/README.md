@@ -25,16 +25,27 @@ checkout or the output folder appears in any file.
 To try one without releasing it: `LIMONITE_HOME=<unpacked bundle> limonite build`, or point `LIMONITE` (lazuli-cli)
 at `<unpacked bundle>/bin/limonite.mjs`.
 
+## Versions
+
+Every release gives all of Limonite one version, changed or not: the bundles and `limonite-cli`, `limonite-port`,
+`limonite-wasm` and `limonite-wasm-macro`. "Limonite 0.1.2" is then all of them at 0.1.2, and nobody has to work out
+which port goes with which compiler, which matters because they depend on each other (the backend knows port's
+`Identity` type by its path, for one). Inside the family, `limonite-wasm` pins its macro exactly (`=x.y.z`: the macro
+writes code for that version) and asks for at least its own version of port.
+
 ## Releasing a version
 
-1. Set the version in `cli/Cargo.toml` (the bundles and the CLI share it) and commit.
-2. Run the **release** workflow (Actions, by hand). It builds a bundle on each platform (macOS arm64, Linux x86-64,
-   Linux arm64), runs the harness on each bundle's backend and std, and drafts the GitHub release `v<version>` with
-   the bundles and `bundles.txt` (their sha256 sums).
+1. Set the version in all four manifests (`cli/`, `port/`, `crates/limonite-wasm/` and its `macro/`) and in
+   `limonite-wasm`'s two dependencies, empty `cli/bundles.txt` but for its header, check (`cargo publish --dry-run`
+   in `port/`, `crates/limonite-wasm/macro/` and `cli/`; `release/bundle.sh` and the harness on that bundle), and
+   commit.
+2. Push, and run the **release** workflow (Actions, by hand). It builds a bundle on each platform (macOS arm64, Linux
+   x86-64, Linux arm64), runs the harness on each bundle's backend and std, and drafts the GitHub release `v<version>`
+   with the bundles and `bundles.txt` (their sha256 sums).
 3. Copy the draft's `bundles.txt` into `cli/bundles.txt`, commit, and check: `cargo build` in `cli/`, then
-   `LIMONITE_CACHE=$(mktemp -d) cli/target/debug/limonite install` once the release is public, or before that with
-   `LIMONITE_DOWNLOAD=file://<folder with the downloaded bundles>`.
-4. Publish the draft release, then `cargo publish` in `cli/` (and `port/`, `crates/limonite-wasm` at the same
-   version).
+   `LIMONITE_CACHE=$(mktemp -d) LIMONITE_DOWNLOAD=file://<folder with the draft's files> cli/target/debug/limonite install`,
+   and the harness on what it installed.
+4. Push, publish the draft release, then `cargo publish` in this order: `crates/limonite-wasm/macro/`, `port/`,
+   `crates/limonite-wasm/`, `cli/` (each needs the ones before it on crates.io).
 
 A platform without a line in `bundles.txt` gets a clear error from the CLI, pointing at building from source.
