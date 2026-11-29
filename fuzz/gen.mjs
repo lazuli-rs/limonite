@@ -71,6 +71,14 @@ export function generate(seed) {
       case "char": return "char";
       case "rc": return `Rc<RefCell<${ts(t.e)}>>`;
       case "map": return `BTreeMap<${ts(t.kt)}, ${ts(t.vt)}>`;
+      // (values with a destructor that prints: the sixth set)
+      case "dd": return "D";
+      case "dvec": return "Vec<D>";
+      case "dopt": return "Option<D>";
+      case "drc": return "Rc<D>";
+      case "dbox": return "Box<D>";
+      case "dpair": return "(D, D)";
+      case "dn": return "N";
     }
   };
   const same = (a, b) => ts(a) === ts(b);
@@ -312,8 +320,9 @@ export function generate(seed) {
     return name;
   };
   const stmt = (depth) => {
-    const muts = scope.filter((v) => v.mut);
-    const r = int(27);
+    const muts = scope.filter((v) => v.mut && !isDrop(v.t));
+    const r = int(32);
+    if (r >= 27) { dropStmt(depth); return }
     if (r < 6 || !scope.length) { letStmt(anyType()); return }
     // (the value first: one that borrows the variable, `*v.borrow()`, would keep it borrowed while it is assigned)
     if (r === 6 && muts.length) { const v = pick(muts); out.push(`{ let x: ${ts(v.t)} = ${expr(v.t)}; ${v.name} = x; }`); say(v.name); return }
@@ -326,7 +335,7 @@ export function generate(seed) {
       out.push(`} else {`); scope = [...saved]; stmt(depth + 1); scope = saved; out.push(`}`); return
     }
     if (r === 12 && depth < 2) {
-      const i = fresh("i"); out.push(`for ${i} in 0..${1 + int(4)}u32 {`); const saved = scope; scope = [...scope, { name: i, t: I("u32"), mut: false }]; stmt(depth + 1); stmt(depth + 1); scope = saved; out.push(`}`); return
+      const i = fresh("i"); out.push(`for ${i} in 0..${1 + int(4)}u32 {`); const saved = scope, savedLoop = curLoop; curLoop = ++loops; scope = [...scope, { name: i, t: I("u32"), mut: false }]; stmt(depth + 1); stmt(depth + 1); scope = saved; curLoop = savedLoop; out.push(`}`); return
     }
     if (r === 13) { const v = pick(scope.filter((v) => v.t.k === "vec" && v.t.e.k === "int").concat([null])); if (v) { const t = v.t.e.t; letStmtRaw(I(t), `${v.name}.iter().fold(${intLit(t)}, |acc, x| acc.wrapping_add(*x).rotate_left(3))`); return } }
     if (r === 14) { const v = pick(scope.filter((v) => v.t.k === "vec" && v.t.e.k === "int").concat([null])); if (v) { const t = v.t.e.t; letStmtRaw({ k: "vec", e: I(t) }, `${v.name}.iter().enumerate().filter(|(i, _)| i % 2 == 0).map(|(_, x)| x.wrapping_mul(3)).collect()`); return } }
@@ -358,6 +367,83 @@ export function generate(seed) {
       out.push(`{ let a: usize = ${a}; let b: usize = ${b}; let e: ${ts(v.t.e)} = ${e}; let n = ${v.name}.len(); ` + pick([`${v.name}.swap(a % ${n}, b % ${n});`, `${v.name}.rotate_left(a % ${n});`, `${v.name}.insert(a % (${n} + 1), e);`, `${v.name}.truncate(1 + a % ${n});`, `${v.name}.extend_from_slice(&[e]);`, ...(v.t.e.k === "int" ? [`${v.name}.retain(|x| x.count_ones() % 2 == 0); ${v.name}.push(e);`] : [])]) + " }");
       say(v.name); return } }
     letStmt(anyType());
+  };
+  // ---- the sixth set: when values are dropped. `D(n)` prints `drop n` when dropped, `N` its own line and then its
+  // fields'. Rust fixes the order: at the end of each scope in reverse order of declaration, a temporary at the end of
+  // its statement, an overwritten value when it is overwritten, a value moved only on one path by its drop flag. The
+  // generator keeps what is moved (never used again, even after the block it was moved in), and a value is moved only
+  // in the loop it was declared in (one declared outside would be moved in an earlier iteration).
+  const isDrop = (t) => ["dd", "dvec", "dopt", "drc", "dbox", "dpair", "dn"].includes(t.k);
+  const moved = new Set();
+  let loops = 0, curLoop = 0, did = 0;
+  const D = () => `D(${++did})`;
+  const live = (k, pred = () => true) => scope.filter((v) => v.t.k === k && !moved.has(v.name) && pred(v));
+  const movable = (v) => v.loop === curLoop;
+  const dlet = (k, e, mut = chance(0.6)) => { const name = fresh("d"); out.push(`let ${mut ? "mut " : ""}${name}: ${ts({ k })} = ${e};`); scope.push({ name, t: { k }, mut, loop: curLoop }); return name; };
+  const show = (name) => out.push(`println!("${name} {:?}", ${name});`);
+  const dropStmt = (depth) => {
+    const cond = () => boolExpr(1);
+    const pk = (k, pred) => pick(live(k, pred).concat([null]));
+    switch (int(12)) {
+      case 0: { const k = pick(["dd", "dvec", "dopt", "drc", "dbox", "dpair", "dn"]);
+        const e = { dd: () => D(), dvec: () => `vec![${Array.from({ length: int(4) }, D).join(", ")}]`, dopt: () => chance(0.8) ? `Some(${D()})` : "None", drc: () => `Rc::new(${D()})`, dbox: () => `Box::new(${D()})`, dpair: () => `(${D()}, ${D()})`, dn: () => `N { id: ${++did}, kids: vec![${D()}, ${D()}], tail: ${D()} }` }[k]();
+        show(dlet(k, e)); return }
+      // temporaries: dropped at the end of their statement, the last made first
+      case 1: out.push(pick([`println!("t {}", ${D()}.0);`, `let _ = ${D()};`, `{ let x = ${D()}.0 + make(${++did}).0; println!("x {}", x); }`, `println!("t {:?}", (${D()}, pass(${D()})).1);`, `let _x = consume(${D()}) + consume(make(${++did}));`])); return
+      case 2: { const v = pk("dd"); if (!v) break;
+        const opts = [];
+        if (v.mut) opts.push(() => { out.push(`${v.name} = ${D()};`); show(v.name); });
+        if (v.mut) opts.push(() => { const y = dlet("dd", `std::mem::replace(&mut ${v.name}, ${D()})`); show(y); show(v.name); });
+        if (movable(v)) opts.push(
+          () => { out.push(`drop(${v.name});`); moved.add(v.name); },
+          () => { out.push(`println!("c {}", consume(${v.name}));`); moved.add(v.name); },
+          () => { const y = dlet("dd", v.name); moved.add(v.name); show(y); },
+          () => { out.push(`if ${cond()} { drop(${v.name}); }`); moved.add(v.name); },
+          () => { out.push(`let f = move || ${v.name}.0 * 2; println!("f {}", f());`); moved.add(v.name); },
+          () => { const y = dlet("dd", `pass(${v.name})`); moved.add(v.name); show(y); });
+        if (!opts.length) break;
+        pick(opts)(); return }
+      case 3: case 4: { const v = pk("dvec", (v) => v.mut); if (!v) break;
+        out.push(pick([`${v.name}.push(${D()});`, `let _ = ${v.name}.pop();`, `if let Some(d) = ${v.name}.pop() { println!("popped {}", d.0); }`, `${v.name}.truncate(${int(3)});`, `${v.name}.clear();`,
+          `if !${v.name}.is_empty() { ${v.name}.remove(0); }`, `if !${v.name}.is_empty() { let d = ${v.name}.swap_remove(0); println!("sr {}", d.0); }`, `${v.name}.retain(|d| d.0 % 2 == 0);`, `${v.name}.insert(0, ${D()});`,
+          `{ let n = 1.min(${v.name}.len()); ${v.name}.drain(..n); }`, `${v.name}.extend([${D()}, ${D()}]);`, `${v.name} = vec![${D()}];`, `${v.name}.sort_by_key(|d| d.0 % 3);`, `${v.name}.dedup_by_key(|d| d.0 % 2);`]));
+        show(v.name); return }
+      case 5: { const v = pk("dopt"); if (!v) break;
+        const opts = [];
+        if (v.mut) opts.push(() => { const y = dlet("dopt", `${v.name}.take()`); show(y); show(v.name); }, () => { out.push(`let _ = ${v.name}.replace(${D()});`); show(v.name); }, () => { out.push(`${v.name} = None;`); show(v.name); },
+          () => { out.push(`if ${v.name}.is_none() { ${v.name} = Some(${D()}); }`); show(v.name); }, () => { out.push(`let _ = ${v.name}.get_or_insert_with(|| ${D()});`); show(v.name); });
+        opts.push(() => out.push(`if let Some(d) = ${v.name}.as_ref() { println!("some {}", d.0); }`));
+        if (movable(v)) opts.push(() => { out.push(`println!("m {}", match ${v.name} { Some(d) => consume(d), None => 0 });`); moved.add(v.name); }, () => { const y = dlet("dd", `${v.name}.unwrap_or(${D()})`); moved.add(v.name); show(y); });
+        pick(opts)(); return }
+      case 6: { const v = pk("drc"); if (!v) break;
+        const opts = [() => { const y = dlet("drc", `Rc::clone(&${v.name})`, false); out.push(`println!("rc {}", Rc::strong_count(&${y}));`); }];
+        if (movable(v)) opts.push(() => { out.push(`drop(${v.name});`); moved.add(v.name); }, () => { out.push(`println!("rc {:?}", Rc::try_unwrap(${v.name}).map(|d| d.0).map_err(|r| Rc::strong_count(&r)));`); moved.add(v.name); });
+        pick(opts)(); return }
+      case 7: { const v = pk("dbox"); if (!v) break;
+        const opts = [() => { out.push(`println!("b {}", ${v.name}.0);`); }];
+        if (v.mut) opts.push(() => { out.push(`*${v.name} = ${D()};`); show(v.name); });
+        if (movable(v)) opts.push(() => { const y = dlet("dd", `*${v.name}`); moved.add(v.name); show(y); }, () => { out.push(`drop(${v.name});`); moved.add(v.name); });
+        pick(opts)(); return }
+      case 8: { const v = pk("dpair"); if (!v) break;
+        const opts = [];
+        if (v.mut) opts.push(() => { out.push(`${v.name}.${int(2)} = ${D()};`); show(v.name); }, () => { out.push(`std::mem::swap(&mut ${v.name}.0, &mut ${v.name}.1);`); show(v.name); });
+        // (a partial move: the other half is dropped at the end of the scope)
+        if (movable(v)) opts.push(() => { const y = dlet("dd", `${v.name}.${int(2)}`); moved.add(v.name); show(y); }, () => { out.push(`let (a, b) = ${v.name}; println!("ab {} {}", b.0, a.0);`); moved.add(v.name); });
+        if (!opts.length) break;
+        pick(opts)(); return }
+      case 9: { const v = pk("dn"); if (!v) break;
+        const opts = [() => out.push(`println!("n {} {}", ${v.name}.id, ${v.name}.kids.len());`)];
+        if (v.mut) opts.push(() => { out.push(`${v.name}.kids.push(${D()});`); show(v.name); }, () => { out.push(`${v.name}.tail = ${D()};`); show(v.name); }, () => { out.push(`${v.name}.kids.reverse();`); show(v.name); });
+        if (movable(v)) opts.push(() => { out.push(`drop(${v.name});`); moved.add(v.name); }, () => { const y = dlet("dvec", `std::mem::take(&mut { ${v.name} }.kids)`); moved.add(v.name); show(y); });
+        pick(opts)(); return }
+      // a block of its own: what is declared in it is dropped at its end
+      case 10: if (depth < 2) { out.push(`{`); const saved = scope; scope = [...scope]; dropStmt(depth + 1); dropStmt(depth + 1); stmt(depth + 1); scope = saved; out.push(`}`); out.push(`println!("block end");`); return } break;
+      // a value made in a loop, each iteration's dropped at its end (or kept in a vector declared outside)
+      case 11: if (depth < 2) { const v = pk("dvec", (v) => v.mut); const i = fresh("i"); out.push(`for ${i} in 0..${1 + int(3)}u32 {`); const saved = scope, savedLoop = curLoop; curLoop = ++loops; scope = [...scope];
+        const d = dlet("dd", `D(${++did} * 100 + ${i})`); if (v && chance(0.5)) { out.push(`${v.name}.push(${d});`); moved.add(d); } dropStmt(depth + 1);
+        scope = saved; curLoop = savedLoop; out.push(`}`); return } break;
+    }
+    show(dlet("dd", D()));
   };
   const letStmtRaw = (t, e) => { const name = fresh(); out.push(`let ${name}: ${ts(t)} = ${e};`); scope.push({ name, t, mut: false }); say(name); };
 
@@ -433,6 +519,12 @@ export function generate(seed) {
     "#[inline(never)]\nfn gtw<T: Tw>(v: &[T]) -> u64 { v.iter().map(|x| x.dbl()).fold(T::K as u64, |a, b| a.wrapping_add(b)) }",
     "struct Ctr { n: u32, step: u32 }\nimpl Iterator for Ctr { type Item = u32; fn next(&mut self) -> Option<u32> { if self.n == 0 { None } else { self.n -= 1; Some(self.n.wrapping_mul(self.step)) } } }",
     "fn mk(k: u64) -> impl Fn(u64) -> u64 { move |x| x.wrapping_mul(k) ^ (k >> 3) }",
+    // (the sixth set: values that say when they are dropped)
+    "#[derive(Debug)]\nstruct D(u32);\nimpl Drop for D { fn drop(&mut self) { println!(\"drop {}\", self.0); } }",
+    "#[derive(Debug)]\nstruct N { id: u32, kids: Vec<D>, tail: D }\nimpl Drop for N { fn drop(&mut self) { println!(\"drop N{} {}\", self.id, self.kids.len()); } }",
+    "#[inline(never)]\nfn consume(d: D) -> u32 { d.0 }",
+    "#[inline(never)]\nfn make(n: u32) -> D { let a = D(n); let _b = D(n + 1000); a }",
+    "fn pass(d: D) -> D { let _t = D(d.0 + 2000); d }",
     "#[inline(never)]\nfn gmax<T: PartialOrd + Copy>(v: &[T]) -> T { let mut m = v[0]; for &x in v { if x > m { m = x } } m }",
     "struct W<T>(T);\nimpl<T: std::fmt::Debug> W<T> { fn show(&self) -> String { format!(\"W({:?})\", self.0) } }",
     ...structs.map((fs, i) => `#[derive(Debug, Clone, PartialEq${fs.every(copy) ? ", Copy" : ""}${fs.every(ord) ? ", PartialOrd, Eq, Ord" : ""})]\nstruct S${i} { ${fs.map((f, j) => `f${j}: ${ts(f)}`).join(", ")} }`),

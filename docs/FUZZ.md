@@ -45,6 +45,11 @@ pointer, a `$psub` that only failed without the optimizer) made the case for gen
   `fmaf`; tests/mul_add.rs), an f32's `-0` displayed as `0` (tests/fmtf32zero.rs), and a 64-bit value compared with a
   wider 128-bit one (pairs.rs; tests/widen128cmp.rs). Left out as Rust leaves them unspecified: `powi`'s precision
   (natively it depends on what the optimizer folds) and which zero `max` and `min` give for +0.0 and -0.0.
+* **Sixth set**: when values are dropped. `D(n)` prints when dropped, `N` prints and then its fields drop; held in
+  locals, `Vec`, `Option`, `Rc`, `Box`, tuples; moved, overwritten, taken, replaced, dropped early, moved on one
+  branch only (drop flags), partially moved, captured by `move` closures, passed to and returned from functions,
+  temporaries in expressions, blocks and loop iterations of their own. The generator keeps what is moved, and moves a
+  value only in the loop it was declared in. 3,000 seeds: nothing.
 
 ## Growing it
 
