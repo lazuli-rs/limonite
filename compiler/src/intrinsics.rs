@@ -170,6 +170,16 @@ pub fn intrinsic<'tcx>(f: &mut F<'_, 'tcx>, name: &str, inst: Instance<'tcx>, a:
                 }
             }
         }
+        // `mul_add`: a * b + c rounded once (rt.js `$fma`, `$fma32`). `fmuladd` may fuse or not; wasm32 has no fused
+        // instruction, so there it is a * b + c, rounded twice, and so here
+        "fma" | "fmaf64" | "fmaf32" if matches!(f.k(a[0].1), Kind::Num(_, _, true)) => {
+            let f32 = matches!(f.k(a[0].1), Kind::Num(32, _, true));
+            call(if f32 { "$fma32" } else { "$fma" }, a.iter().map(|x| x.0.clone()).collect())
+        }
+        "fmuladd" | "fmuladdf64" | "fmuladdf32" if matches!(f.k(a[0].1), Kind::Num(_, _, true)) => {
+            let p = E::Bin("*", b(x(0)), b(x(1)));
+            if matches!(f.k(a[0].1), Kind::Num(32, _, true)) { call("Math.fround", vec![E::Bin("+", b(call("Math.fround", vec![p])), b(x(2)))]) } else { E::Bin("+", b(p), b(x(2))) }
+        }
         n => {
             let base = n.trim_end_matches("f32").trim_end_matches("f64");
             let m = match base {

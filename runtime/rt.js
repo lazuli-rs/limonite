@@ -1097,6 +1097,53 @@ export const $round = (x) => (Number.isInteger(x) ? x : Math.sign(x) * Math.roun
 export const $roundEven = (x) => { const r = Math.round(x); return Math.abs(x % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r; };
 export const $exp2 = (x) => 2 ** x;
 export const $copysign = (x, s) => { const a = Math.abs(x); return s < 0 || Object.is(s, -0) ? -a : a; };
+// `mul_add` (fmaf64, fmaf32): a * b + c rounded once. The finite case exactly, in BigInt: each value as m * 2^e, the
+// product and sum exact, then rounded to nearest, ties to even, at `bits` significant bits and no lower than 2^emin
+const fmaF = new Float64Array(1), fmaU = new BigUint64Array(fmaF.buffer);
+function fmaParts(x) {
+  fmaF[0] = x;
+  const b = fmaU[0], ex = Number((b >> 52n) & 0x7ffn);
+  let m = b & 0xfffffffffffffn, e = -1074;
+  if (ex !== 0) { m |= 1n << 52n; e = ex - 1075; }
+  return [b >> 63n ? -m : m, e];
+}
+function fmaRound(m, e, bits, emin) {
+  const neg = m < 0n;
+  if (neg) m = -m;
+  let shift = m.toString(2).length - bits;
+  if (e + shift < emin) shift = emin - e;
+  if (shift > 0) {
+    const sh = BigInt(shift), q = m >> sh, r = m - (q << sh), half = 1n << (sh - 1n);
+    m = r > half || (r === half && (q & 1n)) ? q + 1n : q;
+    e += shift;
+  }
+  // (m has at most bits + 1 bits, and e >= emin: the value is m * 2^e exactly, or past the largest finite one)
+  const r = e > 1023 ? Infinity : Number(m) * 2 ** e;
+  return neg ? -r : r;
+}
+function fmaExact(a, b, c, bits, emin) {
+  const [ma, ea] = fmaParts(a), [mb, eb] = fmaParts(b), [mc, ec] = fmaParts(c);
+  let m = ma * mb, e = ea + eb;
+  if (ec < e) { m = (m << BigInt(e - ec)) + mc; e = ec; } else m += mc << BigInt(ec - e);
+  // (an exact zero from nonzero terms is +0)
+  return m === 0n ? 0 : fmaRound(m, e, bits, emin);
+}
+export function $fma(a, b, c) {
+  // (infinities and NaN: as the plain expression, except a finite product whose rounding overflows, beside an
+  // infinite c: c)
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return a * b + c;
+  if (!Number.isFinite(c)) return c;
+  // (a zero product: exact, its sign as IEEE's; c a zero beside a nonzero product: the product rounded once)
+  if (a === 0 || b === 0) return a * b + c;
+  if (c === 0) return a * b;
+  return fmaExact(a, b, c, 53, -1074);
+}
+// (f32 operands: their product is exact in an f64, so only the sum needs care; the result an f32's rounding)
+export function $fma32(a, b, c) {
+  if (!Number.isFinite(a) || !Number.isFinite(b) || !Number.isFinite(c) || a === 0 || b === 0) return Math.fround(a * b + c);
+  if (c === 0) return Math.fround(a * b);
+  return Math.fround(fmaExact(a, b, c, 24, -149));
+}
 export const $fmin = (a, c) => (a !== a ? c : c !== c ? a : Math.min(a, c));
 export const $fmax = (a, c) => (a !== a ? c : c !== c ? a : Math.max(a, c));
 // Rust never uses exponents for {}
@@ -1107,7 +1154,8 @@ const plain = (s) => {
   return m[1] + (e < 0 ? "0." + "0".repeat(-e - 1) + d : d + "0".repeat(e + 1 - d.length));
 };
 export const $fl = (x) => (x !== x ? "NaN" : x === Infinity ? "inf" : x === -Infinity ? "-inf" : Object.is(x, -0) ? "-0" : plain(String(x)));
-export const $f32s = (x) => { if (!Number.isFinite(x)) return $fl(x); for (let p = 1; p < 12; p++) { const s = x.toPrecision(p); if (Math.fround(Number(s)) === x) return $fl(Number(s)); } return $fl(x); };
+// (zero as it is: -0's shortest digits are "0", and 0 === -0)
+export const $f32s = (x) => { if (!Number.isFinite(x) || x === 0) return $fl(x); for (let p = 1; p < 12; p++) { const s = x.toPrecision(p); if (Math.fround(Number(s)) === x) return $fl(Number(s)); } return $fl(x); };
 // `{:.d}` of an f64: its exact decimal expansion rounded to d places, as Rust's (not the shortest digits)
 export function $fixed(x, d) {
   if (!Number.isFinite(x)) return $fl(x);
