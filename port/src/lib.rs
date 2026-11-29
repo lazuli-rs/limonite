@@ -8,8 +8,13 @@
 //!
 //! What is here so far: JS objects ([`Obj`], [`Slot`], [`Value`]), [`Array`], [`Set`], [`queue_microtask`], timers,
 //! [`Promise`], [`Thrown`] (what JS code may throw), Rust `async` on top of promises ([`spawn_local`],
-//! [`test_async`]), [`URL`] and [`URLSearchParams`], and [`RegExp`]. See PORT.md for the plan.
+//! [`test_async`]), [`URL`] and [`URLSearchParams`], [`RegExp`], [`FormData`], [`set_interval`] and [`Date::now`]. See
+//! PORT.md for the plan.
 #![allow(clippy::new_without_default)]
+// On the web, a `js:` import is a JS template, typed by each declaration of it: the same template declared in two
+// modules with different Rust types (`$0.get($1)` for a Map and for a FormData) is two correct imports, which rustc's
+// lint for one C symbol declared twice would otherwise warn about in every build that uses port.
+#![cfg_attr(limonite, allow(clashing_extern_declarations))]
 
 pub mod console;
 mod collections;
