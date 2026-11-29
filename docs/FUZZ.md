@@ -55,9 +55,17 @@ pointer, a `$psub` that only failed without the optimizer) made the case for gen
   label, `while let`, slice patterns (`[first, .., last]`, `rest @ ..`), range patterns with bindings and guards,
   matches on tuples, early returns from closures, `let ... else`, shadowing, `try_fold` and `collect` into a
   `Result`. 3,000 seeds: nothing.
+* **Eighth set**: overflow checks. Three programs in ten are built with `-C overflow-checks=on` (a `// rustc-flags:`
+  line, which the harness gives both builds) and use plain arithmetic: `+ - *`, `/` and `%` (`MIN / -1`), negation,
+  shifts past the width, `abs`, `pow`, `+=`, `sum` and `product`, each overflow a panic whose message and location are
+  compared. Mostly with a small operand, or a value shifted down, so that a program goes on a while. 3,000 seeds:
+  nothing.
 
 ## Growing it
 
-Not generated yet: raw pointers stored in structs and read back, `HashMap` (its iteration order is random natively), trait bounds
-beyond one generic function, deeper nesting, threads (which don't work in JS anyway, and fail loudly). Each is a few
-rules in gen.mjs; add them one at a time, with a run of a few thousand seeds after each.
+Not generated yet: raw pointers stored in structs and read back (docs/ADDRESSES.md's known gap, `pending/`),
+recursive data (`Box` trees), trait objects inside generics and more trait bounds, deeper nesting, threads (which
+don't work in JS anyway, and fail loudly). Each is a few rules in gen.mjs; add them one at a time, with a run of a few
+thousand seeds after each. The yield has fallen: the sixth to eighth sets (drops, control flow, overflow checks) found
+nothing in 9,000 seeds; what found bugs was new ground in values and the runtime (f32, the float intrinsics,
+addresses, 128-bit arithmetic).

@@ -12,6 +12,9 @@ export function generate(seed) {
   const int = (n) => Math.floor(rnd() * n);
   const pick = (a) => a[int(a.length)];
   const chance = (p) => rnd() < p;
+  // (the eighth set: three programs in ten built with overflow checks, using plain arithmetic, which then panics on
+  // overflow with Rust's message; most operations with a small operand, so that a program goes on a while)
+  const ovf = chance(0.3);
 
   // ---- types: {k: "int", t: "u8"..}, {k: "bool"}, {k: "f64"}, {k: "tuple", a, b}, {k: "arr", e, n}, {k: "vec", e},
   // {k: "opt", e}, {k: "struct", i}, {k: "enum"}, {k: "string"}
@@ -185,6 +188,17 @@ export function generate(seed) {
       case 19: { const v = pick(scope.filter((v) => v.t.k === "vec" || v.t.k === "arr") .concat([null])); if (!v) return x(); return v.t.k === "vec" ? `(${v.name}.len() as ${t})` : `(${v.t.n} as ${t})`; }
       case 20: return s ? `${x()}.wrapping_abs()` : `${x()}.reverse_bits()`;
       case 21: { const r = moreInt(t, d); return r ?? `${x()}.wrapping_add(${x()}).max(${x()})`; }
+      case 22: case 23: if (ovf) {
+        const small = () => chance(0.7) ? `${int(10)}${t}` : x();
+        const v = pick(scope.filter((v) => v.t.k === "vec" && v.t.e.k === "int" && v.t.e.t === t).concat([null]));
+        // (a value shifted down to a half or a quarter of its bits, mostly: multiplied or raised, it then rarely overflows)
+        const half = () => chance(0.8) ? `(${x()} >> ${b >> 1})` : x(), quarter = () => chance(0.8) ? `(${x()} >> ${b - (b >> 2)})` : x();
+        return pick([`(${x()} + ${small()})`, `(${x()} - ${small()})`, `(${half()} * ${small()})`, `(${x()} / (${x()} | 1))`, `(${x()} % (${x()} | 1))`,
+          s ? `(-${x()})` : `(${x()} + 1)`, `(${x()} << (${expr(I("u32"), d + 1)} % ${b + 2}))`, `(${x()} >> (${expr(I("u32"), d + 1)} % ${b + 2}))`,
+          s ? `${x()}.abs()` : `${quarter()}.pow(${int(4)})`, `{ let mut a: ${t} = ${half()}; a += ${small()}; a *= ${int(3)}; a }`,
+          v ? `${v.name}.iter().sum::<${t}>()` : `(${x()} + ${small()})`, v ? `${v.name}.iter().take(2).map(|y| y >> ${b - (b >> 2)}).product::<${t}>()` : `(${half()} * ${small()})`,
+          `[${x()}, ${small()}].iter().sum::<${t}>()`]); }
+        return `${x()}.wrapping_add(${x()}).max(${x()})`;
       default: return `${x()}.wrapping_add(${x()}).max(${x()})`;
     }
   };
@@ -537,7 +551,7 @@ export function generate(seed) {
   out.push(`println!("dyn {:?}", objs.iter().map(|o| o.go(${intLit(tr)})).collect::<Vec<_>>());`);
 
   const decl = [
-    "#![allow(unused, overflowing_literals, unused_parens, unused_comparisons, unconditional_panic, clippy::all)]",
+    "#![allow(unused, overflowing_literals, arithmetic_overflow, unused_parens, unused_comparisons, unconditional_panic, clippy::all)]",
     "use std::rc::Rc;\nuse std::cell::RefCell;\nuse std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet, VecDeque};",
     // (the fifth set: a trait with a const and a default method, for every integer type; an iterator; closures returned)
     "trait Tw { const K: u32; fn tw(&self) -> u64; fn dbl(&self) -> u64 { self.tw().wrapping_mul(2).wrapping_add(Self::K as u64) } }",
@@ -567,7 +581,7 @@ export function generate(seed) {
     `struct T2(${tr}, ${tr});\nimpl Tr for T2 { fn go(&self, x: ${tr}) -> ${tr} { x.wrapping_mul(self.0) ^ self.1 } }`,
     ...fnDefs,
   ];
-  return `// fuzz/gen.mjs, seed ${seed}\n${decl.join("\n")}\nfn main() {\n    ${out.join("\n    ")}\n}\n`;
+  return `// fuzz/gen.mjs, seed ${seed}\n${ovf ? "// rustc-flags: -C overflow-checks=on\n" : ""}${decl.join("\n")}\nfn main() {\n    ${out.join("\n    ")}\n}\n`;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) process.stdout.write(generate(Number(process.argv[2] ?? 1)));
