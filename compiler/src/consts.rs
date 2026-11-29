@@ -72,6 +72,17 @@ impl<'tcx> Cx<'tcx> {
             _ => E::Undef,
         }
     }
+    /// A blank for a heap allocation that is its own pointer and is written whole through it (`Box::new_uninit`, which
+    /// `Box::clone` writes the clone through): like `blank`, but a String or Vec is an empty one, which the write fills
+    /// in place (`$set`), not nothing
+    pub fn blank_box(&self, t: Ty<'tcx>) -> E {
+        match self.kind(t) {
+            Kind::New(..) if self.is_string(t) => E::New("Text".into(), vec![E::Str(String::new())]),
+            Kind::Vec(e) => E::New("Vec".into(), vec![match self.storage(e) { "Array" => E::Arr(vec![]), s => E::New(s.into(), vec![num(0)]) }, num(0)]),
+            Kind::New(_, i) if !self.is_string(t) => self.blank_box(i),
+            _ => self.blank(t),
+        }
+    }
     /// A blank for fresh raw memory that may be written one field at a time (a class's `$blank`): like `blank`, but an
     /// array of objects gets a blank object in every element (the slots of std's channel blocks).
     pub fn blank_filled(&self, t: Ty<'tcx>) -> E {

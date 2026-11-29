@@ -288,7 +288,8 @@ export function $psub(a, c, size = 1) {
   const x = bytePos(a), y = x && bytePos(c);
   if (y && x[0] === y[0]) return ((x[1] - y[1]) / size) | 0;
   if ((a === null || a instanceof Addr) && (c === null || c instanceof Addr)) return (($addrOf(a) - $addrOf(c)) / size) | 0;
-  if (a instanceof Off || c instanceof Off) { const [x, i] = base(a), [y, j] = base(c); if (x === y) return ((i - j) / size) | 0; }
+  // (two pointers to one place may be two objects: `&x` made twice is two FieldRefs of the same cell)
+  if (a instanceof Off || c instanceof Off) { const [x, i] = base(a), [y, j] = base(c); if (x === y || $peq(x, y)) return ((i - j) / size) | 0; }
   throw new Error("pointer difference between unrelated pointers");
 }
 export function $peq(a, c) {

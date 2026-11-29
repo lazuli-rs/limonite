@@ -19,16 +19,13 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
   an export or import) still gets the object's own address, silently. Not seen in the survey; a per-type pointer form
   would fix it.
 
-* **`Box<String>::clone()`** compiles to `undefined.$v = $owned(..)` and throws (`Box::new(String::from("hi")).clone()`).
-
 * **Unwinding.** `catch_unwind` (48 survey tests) needs `panic = unwind`. Decide between rewriting those tests to run
   under abort (docs/TEST-CORPUS.md) and supporting unwinding.
 * **Text before a formatting error:** when a `Display` returns `Err`, `write!` returns the Err, but the text written
   before it isn't kept (natively, a `String` has it; `println!` has printed it). The Arguments are formatted as one
-  string, which a failure discards.
-* **Under `JS_NOOPT`** (no optimizer, for telling a lowering bug from an optimizer bug), `tests/ptrmath.rs` fails: a
-  pointer difference between pointers it takes as unrelated. Cargo doesn't see `JS_NOOPT`, so clear a jscrate's
-  `target/` when switching.
+  JS template, which a failure abandons with nothing to say how far it got; keeping the text would cost either code
+  at every `format!` site or formatting part of it again on failure. Only a `Display` that breaks its contract hits
+  it (fmt's docs: return `Err` only when the writer underneath does, and a `String` never fails), so it waits.
 * **Not run yet:** the torture tests and gates 3 and 4 of docs/DESIGN.md; the optimizer passes are tested by programs,
   not proven or fuzzed.
 

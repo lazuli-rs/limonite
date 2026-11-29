@@ -296,7 +296,7 @@ pub fn shim<'tcx>(f: &mut F<'_, 'tcx>, key: &'static str, inst: Instance<'tcx>, 
         }
         "alloc::boxed::Box::new_uninit" | "alloc::boxed::Box::new_uninit_in" => {
             let t = t0.unwrap();
-            if cx.void(t) { E::Undef } else if cx.ind(t) { f.blank(t) } else { E::New("Cell".into(), vec![]) }
+            if cx.void(t) { E::Undef } else if cx.ind(t) { cx.blank_box(t) } else { E::New("Cell".into(), vec![]) }
         }
         // ------------------------------------------------ formatting
         "core::fmt::rt::Argument::new_display" | "core::fmt::rt::Argument::new_debug" | "core::fmt::rt::Argument::new_lower_hex" | "core::fmt::rt::Argument::new_upper_hex"
