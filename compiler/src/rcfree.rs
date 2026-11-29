@@ -90,6 +90,9 @@ pub struct Facts<'tcx> {
     pub const_vtables: FxHashSet<(Ty<'tcx>, Option<DefId>)>,
     /// for each function or inlined body met: why (for JS_RC_REPORT)
     pub why: FxHashMap<Ty<'tcx>, String>,
+    /// some function has a `&mut`/`*mut` to a TypeId held in place, so TypeIds may be written in place and can't be
+    /// shared (cg.rs `type_id_writes`)
+    pub type_id_written: bool,
     /// DefId -> in alloc::rcs::rc; ADT DefId -> 1 Rc/Weak/UniqueRc(Uninit), 2 RcInner, 3 Global, 0 other
     in_rc: FxHashMap<DefId, bool>,
     adt: FxHashMap<DefId, u8>,
@@ -98,6 +101,7 @@ pub struct Facts<'tcx> {
 impl<'tcx> Facts<'tcx> {
     pub fn merge(&mut self, o: Facts<'tcx>) {
         if self.off.is_none() { self.off = o.off }
+        self.type_id_written |= o.type_id_written;
         self.seen.extend(o.seen); self.observed.extend(o.observed); self.ties.extend(o.ties);
         for (t, p) in o.raw_sources { let e = self.raw_sources.entry(t).or_insert(p); *e &= p }
         self.raw_targets.extend(o.raw_targets);

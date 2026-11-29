@@ -112,7 +112,8 @@ fn clone_calls<'tcx>(cx: &Cx<'tcx>, funs: &mut Vec<(String, Out)>) {
             if split.contains_key(&n) { continue 'c }
             let mut k = cx.kind(ft);
             while let Kind::New(_, i) = k { k = cx.kind(i) }
-            let slice = match k { Kind::Arr(el, _) if !cx.needs_clone(el) => true, k if k.indirect() => continue 'c, _ => false };
+            // (a shared TypeId field is copied as the same array: cg.rs `clone_e`)
+            let slice = match k { _ if cx.share_type_ids && cx.is_type_id(ft) => false, Kind::Arr(el, _) if !cx.needs_clone(el) => true, k if k.indirect() => continue 'c, _ => false };
             fs.push((n, slice));
         }
         // (one field: the copy is no longer than the call)
@@ -495,34 +496,40 @@ pub fn compile<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crate::
     // Rc counts skipped where nothing can observe them (rcfree.rs): a pass that only finds every function, the choice
     // from what they show, then the real pass, whose own functions are checked against the choice it was made with
     if let Some(off) = rcfree::off_reason(tcx) {
-        let (out, f) = compile_pass(tcx, main, exported, runtime, None, false, Some(off));
+        let (out, f) = compile_pass(tcx, main, exported, runtime, None, false, Some(off), false);
         rcfree::report(tcx, &f, &Default::default());
         return out;
     }
-    let (_, mut facts) = compile_pass(tcx, main, exported, runtime, None, true, None);
+    let (_, mut facts) = compile_pass(tcx, main, exported, runtime, None, true, None, false);
     let mut free = rcfree::eligible(tcx, &facts, None);
+    // TypeIds shared, one array per type, when no function the program has can write one in place (rep.rs
+    // `type_id_writes`); a pass that finds one after all is done again without (its own functions are scanned too)
+    let mut share = !facts.type_id_written && std::env::var_os("JS_COPY_TYPE_IDS").is_none();
     for pass in 2..6 {
-        let (out, f) = compile_pass(tcx, main, exported, runtime, Some(free.clone()), false, None);
+        let (out, f) = compile_pass(tcx, main, exported, runtime, Some(free.clone()), false, None, share);
         facts.merge(f);
         let again = rcfree::eligible(tcx, &facts, Some(&free));
-        if again.len() == free.len() {
+        let share_again = share && !facts.type_id_written;
+        if again.len() == free.len() && share_again == share {
             if std::env::var_os("JS_RC_REPORT").is_some() { eprintln!("rc counts: {pass} passes") }
             rcfree::report(tcx, &facts, &free);
             return out;
         }
         free = again;
+        share = share_again;
     }
-    compile_pass(tcx, main, exported, runtime, None, false, Some("no stable choice".into())).0
+    compile_pass(tcx, main, exported, runtime, None, false, Some("no stable choice".into()), false).0
 }
 
 /// One pass over everything reachable: with `free`, the Rc payloads whose counts are skipped; `discover`: only find the
 /// functions. Returns the module and what its functions showed (rcfree.rs).
-fn compile_pass<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crate::exports::Export], runtime: &str, free: Option<rustc_data_structures::fx::FxHashSet<ty::Ty<'tcx>>>, discover: bool, off: Option<String>) -> ((String, String), crate::rcfree::Facts<'tcx>) {
+fn compile_pass<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crate::exports::Export], runtime: &str, free: Option<rustc_data_structures::fx::FxHashSet<ty::Ty<'tcx>>>, discover: bool, off: Option<String>, share_type_ids: bool) -> ((String, String), crate::rcfree::Facts<'tcx>) {
     crate::js::STATICS.with(|s| s.borrow_mut().clear());
     FIXED.with(|x| x.borrow_mut().clear());
     COPY.with(|x| x.borrow_mut().clear());
     let mut cx = Cx::new(tcx);
     cx.discover = discover;
+    cx.share_type_ids = share_type_ids;
     *cx.rc_free.borrow_mut() = free;
     cx.rc_facts.borrow_mut().off = off;
     let m = main.map(|main| cx.fn_name(Instance::mono(tcx, main)));

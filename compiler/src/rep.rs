@@ -287,6 +287,25 @@ impl<'tcx> Cx<'tcx> {
         }
     }
     fn void_or_unsized(&self, t: Ty<'tcx>) -> bool { self.sized(t) && self.void(t) }
+    /// `core::any::TypeId`
+    pub fn is_type_id(&self, t: Ty<'tcx>) -> bool { matches!(t.kind(), ty::Adt(a, _) if a.is_struct() && self.tcx.crate_name(a.did().krate).as_str() == "core" && crate::overlay::path(self.tcx, a.did()) == "core::any::TypeId") }
+    /// Whether `t` is a pointer through which a TypeId's array could be written in place: a `&mut` or `*mut` to a
+    /// TypeId, to an array or slice of them, or to a wrapper kept as one (`Cell<TypeId>`, `MaybeUninit<TypeId>`).
+    /// (A pointer to a struct holding a TypeId field replaces the field, never writing into its array.) `mem::swap`,
+    /// sorting, `ptr::write` and `Cell::set` all have such a pointer in some function they compile to.
+    pub fn type_id_writes(&self, t: Ty<'tcx>) -> bool {
+        let pointee = match t.kind() { ty::Ref(_, p, m) | ty::RawPtr(p, m) if m.is_mut() => *p, _ => return false };
+        self.holds_type_id(pointee, 0)
+    }
+    fn holds_type_id(&self, t: Ty<'tcx>, depth: u32) -> bool {
+        if depth > 8 { return true }
+        if self.is_type_id(t) { return true }
+        match t.kind() {
+            ty::Array(e, _) | ty::Slice(e) => self.holds_type_id(*e, depth + 1),
+            ty::Adt(..) if self.sized(t) => match self.kind(t) { Kind::New(_, i) => self.holds_type_id(i, depth + 1), _ => false },
+            _ => false,
+        }
+    }
     /// port's `Identity<T>` (see struct_kind)
     fn is_identity(&self, t: Ty<'tcx>) -> bool {
         matches!(t.kind(), ty::Adt(a, _) if a.is_struct() && self.tcx.crate_name(a.did().krate).as_str() == "port" && crate::overlay::path(self.tcx, a.did()) == "port::obj::imp::Identity")

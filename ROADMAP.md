@@ -44,11 +44,10 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
   panic sites (58, 6.8 KB), temporaries copied into named variables (about 100 in the counter), port's JS handles as
   values the backend can trust to be non-null objects (then `Option<Array|Map|..>` and Lazuli's `Disposal` become plain
   values too: a change to port's types, so Lazuli's), rt.js, capture-free closures.
-* **TypeIds that compare with `===`:** every TypeId is an array of four address objects compared word by word
-  (`$tidEq`), and port's `value_to_js` compares a value's with up to 15. Sharing one array per type made Lazuli's
-  store writes about 15% faster, but it isn't safe: `mem::swap` and writes through a `&mut TypeId` change a TypeId's
-  array in place (`tests/typeids.rs`). It needs to know which TypeIds are ever written through a pointer, the same
-  analysis as the address-of-a-reference item above.
+* **TypeIds shared only program-wide:** a program that never writes a TypeId in place (no `&mut`/`*mut` to one in
+  any function: rep.rs `type_id_writes`) shares one array per type, which made Lazuli's store writes 20% faster; one
+  that does (a `HashMap<TypeId, _>`, `mem::swap` of TypeIds) copies them all. Knowing it per place instead, the
+  address-of-a-reference analysis above, would share them in those programs too.
 * **Slow spots:** `u128` (BigInt: ppv-lite86), num-bigint, ryu; a size regression of about 900 bytes per program from
   `Vec::retain` through `$copy`; the `words` benchmark (91 ms → 128 ms).
 

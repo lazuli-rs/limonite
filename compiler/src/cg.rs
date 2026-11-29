@@ -53,6 +53,8 @@ pub struct Cx<'tcx> {
     pub rc_facts: RefCell<crate::rcfree::Facts<'tcx>>,
     /// a pass that only finds the functions (and what they show): nothing is printed
     pub discover: bool,
+    /// TypeIds are shared, one array per type, copies included: no function writes one in place (module.rs `compile`)
+    pub share_type_ids: bool,
     pub dm_trace: RefCell<Option<Vec<Ty<'tcx>>>>,
     /// the `Result`s whose kind is being decided (rep.rs, `err_kind`), and whether that came back to them
     pub deciding: RefCell<Vec<(Ty<'tcx>, bool)>>,
@@ -62,7 +64,7 @@ impl<'tcx> Cx<'tcx> {
     pub fn new(tcx: TyCtxt<'tcx>) -> Self {
         Cx { tcx, env: ty::TypingEnv::fully_monomorphized(), kinds: Default::default(), hoisted: Default::default(), statics: Default::default(), defs: Default::default(), thread_locals: Default::default(), split64: Default::default(), names: Default::default(), fns: Default::default(), queue: Default::default(),
             classes: Default::default(), methods: Default::default(), method_names: Default::default(), vtables: Default::default(), zombies: Default::default(), fmt: Default::default(), voids: Default::default(), loc_ty: Default::default(), imports: Default::default(), inits: Default::default(),
-            rc_free: Default::default(), rc_dyn: Default::default(), rc_facts: Default::default(), discover: false, dm_trace: Default::default(), deciding: Default::default(),
+            rc_free: Default::default(), rc_dyn: Default::default(), rc_facts: Default::default(), discover: false, share_type_ids: false, dm_trace: Default::default(), deciding: Default::default(),
             locs: Default::default(), source_map: std::env::var_os("JS_SOURCE_MAP").is_some() }
     }
     /// (source maps) a location's number, for its marker (`JS_SOURCE_MAP`: module.rs writes the table, bin/limonite.mjs
@@ -192,6 +194,8 @@ impl<'tcx> Cx<'tcx> {
         })
     }
     pub fn clone_e(&self, t: Ty<'tcx>, e: E) -> E {
+        // (a shared TypeId: the copy is the same array, `share_type_ids`)
+        if self.share_type_ids && self.is_type_id(t) { return e }
         match self.kind(t) {
             Kind::New(_, i) => self.clone_e(i, e),
             Kind::EnumOpt { ty, .. } if self.needs_clone(ty) => { let c = self.clone_e(ty, e.clone()); E::Cond(b(bin("===", e, E::Null)), b(E::Null), b(c)) }
@@ -643,6 +647,10 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                 let t = c.const_.ty();
                 if self.cx.sized(t) && self.cx.void(t) { return Ok(E::Undef) }
                 let v = c.const_.eval(self.cx.tcx, self.cx.env, c.span).map_err(|_| "constant evaluation".to_string())?;
+                // a shared TypeId (`TypeId::of::<T>()`): one module constant per type, as intrinsics.rs `type_id_eq` hoists
+                // its literal operands, under the same key; equal TypeIds are then mostly the same array, which `$tidEq`
+                // checks first
+                if self.cx.share_type_ids && self.cx.is_type_id(t) { let lit = self.cx.const_value(v, t)?; return Ok(glob(&self.cx.hoist(&format!("tid {lit:?}"), "TYPEID", lit))) }
                 // a constant table of numbers (memchr's byte ranks) is made once, not on every use; each use gets a copy,
                 // which `array_copies` drops when the copy is only read
                 if let Kind::Arr(el, n) = self.cx.kind(t) { if n >= 16 && self.cx.storage(el) != "Array" {
@@ -1506,6 +1514,7 @@ pub fn function<'tcx>(cx: &Cx<'tcx>, inst: Instance<'tcx>, name: &str) -> R<Out>
     let body = tcx.instance_mir(inst.def);
     let body: Body<'tcx> = inst.instantiate_mir_and_normalize_erasing_regions(tcx, cx.env, ty::EarlyBinder::bind(tcx, body.clone()));
     crate::rcfree::scan(cx, inst, &body);
+    if body.local_decls.iter().any(|d| cx.type_id_writes(d.ty)) { cx.rc_facts.borrow_mut().type_id_written = true }
     let nl = body.local_decls.len();
     // JS_MIR=<part of a name>: print the MIR this backend is given for matching functions
     if std::env::var("JS_MIR").is_ok_and(|n| name.contains(n.as_str())) {
