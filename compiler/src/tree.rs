@@ -896,7 +896,7 @@ mod tests {
     fn gcd() {
         // bb1: if b === 0 -> bb3 else bb2; bb2: t = b; b = a % b; a = t; goto bb1; bb3: r = a; return r
         let (a, c, t, r) = (0, 1, 2, 3);
-        let mut f = Func { is_async: false, name: "gcd".into(), params: vec![a, c], vars: vec![v("a"), v("b"), v("t"), VarInfo::default()], comment: String::new(), blocks: vec![
+        let mut f = Func { big_fields: Default::default(), tags: Default::default(), fields: Default::default(), is_async: false, name: "gcd".into(), params: vec![a, c], vars: vec![v("a"), v("b"), v("t"), VarInfo::default()], comment: String::new(), blocks: vec![
             Blk { s: vec![], t: T::Goto(1) },
             Blk { s: vec![], t: T::If(bin("===", E::Var(c), num(0)), 3, 2) },
             Blk { s: vec![S::Assign(E::Var(t), E::Var(c)), S::Assign(E::Var(c), bin("%", E::Var(a), E::Var(c))), S::Assign(E::Var(a), E::Var(t))], t: T::Goto(1) },

@@ -28,6 +28,8 @@ jobs:
           key: limonite-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'compiler/**', 'patch-std.py', 'build-sysroot.sh') }}
       - name: Backend and sysroot
         run: ./build-sysroot.sh
+      - name: The backend's own tests
+        run: cd compiler && cargo test
       - name: Harness
         run: node harness/run.mjs
       - name: The CLI, on stable Rust as users build it

@@ -8,7 +8,7 @@ beside this one as `../lazuli`.
 
 Run what a change could affect before calling it done, and say what you ran:
 
-* `cargo build` in `compiler/` after changing the backend (`bin/limonite.mjs` uses the debug build); `./build-sysroot.sh`
+* `cargo build` and `cargo test` in `compiler/` after changing the backend (`bin/limonite.mjs` uses the debug build); `./build-sysroot.sh`
   after changing `patch-std.py` or what std needs;
 * `node harness/run.mjs`: every program in `tests/` and `programs/` must print what its native build prints
   (109 of 109), and `jscrates/` must match (10 of 10);
