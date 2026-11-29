@@ -130,8 +130,14 @@ pub fn not(e: E) -> E {
         E::Bin("!==", x, y) => E::Bin("===", x, y),
         E::Bin("<", x, y) => E::Bin(">=", x, y), E::Bin(">=", x, y) => E::Bin("<", x, y),
         E::Bin(">", x, y) => E::Bin("<=", x, y), E::Bin("<=", x, y) => E::Bin(">", x, y),
+        // !(a || !b)  is  !a && b  when a side turns without a `!`
+        E::Bin(op @ ("&&" | "||"), x, y) if !labels() && (turns(&x) || turns(&y)) => E::Bin(if op == "&&" { "||" } else { "&&" }, b(not(*x)), b(not(*y))),
         e => E::Un("!", b(e)),
     }
+}
+/// `not` of it needs no `!`
+fn turns(e: &E) -> bool {
+    match e { E::Un("!", _) | E::Bool(_) => true, E::Bin(op, x, y) => matches!(*op, "===" | "!==" | "<" | ">" | "<=" | ">=") || matches!(*op, "&&" | "||") && turns(x) && turns(y), _ => false }
 }
 /// `p.$v`
 pub fn deref(p: E) -> E { match p { E::Ref(x) => *x, p => mem(p, "$v") } }
