@@ -1,2 +1,5 @@
 # The prebuilt bundles of this version (release/bundle.sh): "<sha256>  <file>", one per platform, filled when it is
 # released (release/README.md). A platform with no line has no prebuilt Limonite: limonite says so.
+2f57466f974bef65361a6c949e3b8fca6295a0a41deee8ffa0cd19ae14b09aef  limonite-0.1.6-aarch64-apple-darwin.tar.gz
+41725b26a60d5256a3e50a189917adf0441522055522e065051f2d574de69148  limonite-0.1.6-aarch64-unknown-linux-gnu.tar.gz
+7bc539a19e5353d1a0e99871a41bad61d2002337f1dd07c9cbff477673c419b3  limonite-0.1.6-x86_64-unknown-linux-gnu.tar.gz
