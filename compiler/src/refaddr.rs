@@ -77,6 +77,9 @@ pub struct Defs<'tcx> {
     /// tuples built once from their elements (`_t = (a, b)`): what each element is. A `rust-call` call (a closure
     /// called through `Fn*`) passes its arguments as one tuple, which the callee receives untupled.
     pub tuples: FxHashMap<Local, Vec<Src>>,
+    /// whether this function's own code (not std's, inlined or not) uses an address: a pointer turned into a number,
+    /// ordered, or given to one of core's functions that use its address
+    pub addrs: bool,
 }
 fn src_of<'tcx>(o: &Operand<'tcx>) -> Src {
     match o { Operand::Copy(q) | Operand::Move(q) if q.projection.is_empty() => Src::Local(q.local), Operand::Constant(_) => Src::Const, _ => Src::Other }
@@ -134,7 +137,7 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
     let ty = |l: Local| body.local_decls[l].ty;
     let rf = |l: Local| refish(cx, ty(l));
     let whole = |o: &Operand<'tcx>| match o { Operand::Copy(q) | Operand::Move(q) if q.projection.is_empty() => Some(q.local), _ => None };
-    let mut out = Defs { seeds: Default::default(), defs: Default::default(), args: vec![], gargs: vec![], fields: Default::default(), raw_fields: Default::default(), tuples: Default::default() };
+    let mut out = Defs { seeds: Default::default(), defs: Default::default(), args: vec![], gargs: vec![], fields: Default::default(), raw_fields: Default::default(), tuples: Default::default(), addrs: false };
     // (a raw pointer to a field, and the reference its owner is reached through, if any)
     let mut raw_candidates: Vec<(Local, Option<Local>, bool)> = vec![];
     let aggs = if full { agg_fields(cx, body) } else { Default::default() };
@@ -162,6 +165,27 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
         si.scope.inlined_instance(&body.source_scopes).map_or_else(|| in_std(cx, body.source.def_id()), |i| in_std(cx, i.def_id()))
             || si.span.macro_backtrace().any(|e| e.macro_def_id.is_some_and(|d| in_std(cx, d)))
     };
+    {
+        let ptr = |o: &Operand<'tcx>| o.ty(&body.local_decls, cx.tcx).is_any_ptr();
+        for bl in body.basic_blocks.iter() {
+            for st in &bl.statements {
+                let StatementKind::Assign(a) = &st.kind else { continue };
+                let uses = match &a.1 {
+                    Rvalue::Cast(CastKind::PointerExposeProvenance, ..) => true,
+                    Rvalue::Cast(CastKind::Transmute, o, to) => to.is_integral() && ptr(o),
+                    Rvalue::BinaryOp(mir::BinOp::Lt | mir::BinOp::Le | mir::BinOp::Gt | mir::BinOp::Ge | mir::BinOp::Cmp, ops) => ptr(&ops.0),
+                    _ => false,
+                };
+                if uses && !std_at(&st.source_info) { out.addrs = true }
+            }
+            let t = bl.terminator();
+            if let TerminatorKind::Call { func, args, .. } = &t.kind {
+                if let ty::FnDef(d, _) = func.ty(&body.local_decls, cx.tcx).kind() {
+                    if addr_fn(cx.tcx.item_name(*d).as_str()) && args.iter().any(|a| ptr(&a.node)) && !std_at(&t.source_info) { out.addrs = true }
+                }
+            }
+        }
+    }
     // (a body that receives its untupled arguments as one tuple, `spread_arg`: its parameters aren't numbered as its
     // callers' arguments, so they are followed no further)
     for i in 1..=body.arg_count { let l = Local::from_usize(i); if rf(l) { out.defs.entry(l).or_default().push(if body.spread_arg.is_some() { Def::Other } else { Def::Param(i - 1) }) } }
@@ -192,7 +216,7 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
                     // owner's pointer, cg.rs `side_ptr`; without, its address wouldn't agree, so it stays refused)
                     _ if full && !objects() && !consistent_place(q) => Def::Other,
                     None => Def::Root,
-                    Some(0) if rf(q.local) => if full && (q.projection.len() == 1 || objects() && q.projection[1..].iter().all(|e| matches!(e, ProjectionElem::Field(..) | ProjectionElem::Downcast(..)))) { Def::From(q.local) } else { Def::Other },
+                    Some(0) if rf(q.local) => if full && (q.projection.len() == 1 || objects() && fields_then_elem(cx, &q.projection[1..])) { Def::From(q.local) } else { Def::Other },
                     // through a pointer that has an address already (`&mut`, raw, a reference to an object)
                     Some(0) => Def::Root,
                     Some(_) => Def::Other,
@@ -248,6 +272,15 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
     out
 }
 
+/// Fields (`(*r).a.b`), or an element of an array that is a field (`(*r).a.xs[i]`): a place whose pointer is made from
+/// the owner's (cg.rs `side_ptr`; an array field's, `arr_field`)
+fn fields_then_elem<'tcx>(cx: &Cx<'tcx>, ps: &[mir::PlaceElem<'tcx>]) -> bool {
+    let fields = |ps: &[mir::PlaceElem<'tcx>]| ps.iter().all(|e| matches!(e, ProjectionElem::Field(..) | ProjectionElem::Downcast(..)));
+    match ps.split_last() {
+        Some((ProjectionElem::Index(_) | ProjectionElem::ConstantIndex { .. }, rest)) => fields(rest) && matches!(rest.last(), Some(ProjectionElem::Field(_, t)) if matches!(cx.kind(*t), Kind::Arr(..))),
+        _ => fields(ps),
+    }
+}
 /// Where a field of a local struct or tuple comes from
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FDef { Local(Local), Field(Local, rustc_abi::FieldIdx), Root, Other }
@@ -464,6 +497,8 @@ pub struct Facts<'tcx> {
     pub untracked_gparams: FxHashSet<(Group<'tcx>, usize)>,
     /// fields of local aggregates with a value from somewhere the flow can't follow
     pub untracked_fields: FxHashSet<(Instance<'tcx>, Local, rustc_abi::FieldIdx)>,
+    /// whether a function outside std uses an address (`Defs::addrs`)
+    pub addrs: bool,
     /// concrete types made into a `dyn`
     pub into_dyn: FxHashSet<Ty<'tcx>>,
     /// functions whose body was compiled (from MIR)
@@ -472,6 +507,7 @@ pub struct Facts<'tcx> {
 impl<'tcx> Facts<'tcx> {
     pub fn merge(&mut self, o: Facts<'tcx>) {
         self.seeds.extend(o.seeds); self.edges.extend(o.edges); self.untracked.extend(o.untracked); self.untracked_params.extend(o.untracked_params);
+        self.addrs |= o.addrs;
         self.escaping_defs.extend(o.escaping_defs); self.into_dyn.extend(o.into_dyn); self.seen.extend(o.seen);
         for (g, is) in o.reified { self.reified.entry(g).or_default().extend(is) }
         self.closure_groups.extend(o.closure_groups);
@@ -485,6 +521,7 @@ pub fn scan<'tcx>(cx: &Cx<'tcx>, inst: Instance<'tcx>, body: &Body<'tcx>, d: &De
     let mut g = cx.ref_facts.borrow_mut();
     let f = &mut *g;
     f.seen.insert(inst);
+    f.addrs |= d.addrs || !d.seeds.is_empty() || !d.raw_fields.is_empty();
     for l in &d.seeds { f.seeds.insert((inst, *l)); }
     for (l, ds) in &d.defs {
         let a = Node::Local(inst, *l);
@@ -596,6 +633,9 @@ pub struct Plan<'tcx> {
     pub grets: FxHashSet<Group<'tcx>>,
     /// fields of local aggregates that keep a pointer beside the reference they hold
     pub fields: FxHashMap<Instance<'tcx>, FxHashSet<(Local, rustc_abi::FieldIdx)>>,
+    /// whether the program uses an address outside std (`Facts::addrs`): arrays that are fields then say where they
+    /// sit when a pointer to them is made (cg.rs `arr_field`)
+    pub addrs: bool,
 }
 pub fn plan<'tcx>(cx: &Cx<'tcx>, f: &Facts<'tcx>, exported: &FxHashSet<DefId>) -> (Plan<'tcx>, FxHashSet<Node<'tcx>>) {
     let mut next: FxHashMap<Node<'tcx>, Vec<Node<'tcx>>> = FxHashMap::default();
@@ -642,7 +682,7 @@ pub fn plan<'tcx>(cx: &Cx<'tcx>, f: &Facts<'tcx>, exported: &FxHashSet<DefId>) -
         if bad.is_empty() { break }
         for n in bad { need.remove(&n); }
     }
-    let mut p = Plan::default();
+    let mut p = Plan { addrs: f.addrs, ..Plan::default() };
     for n in &need {
         match n {
             Node::Local(i, l) => { p.side.entry(*i).or_default().insert(*l); } Node::Param(i, k) => { p.params.insert((*i, *k)); } Node::Ret(i) => { p.rets.insert(*i); }

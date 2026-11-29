@@ -115,8 +115,13 @@ table, and change nothing in programs that take no such address.)
 * A pointer to an object given to one of std's functions (`copy_nonoverlapping`, `NonNull::new`) counts as unused
   unless the function is one of core's address methods; a pointer to a plain value still counts, as its `Copied`
   refuses to be compared.
-* A field holding an array, a slot (`MaybeUninit<[T; N]>`) or a zero-sized value keeps the pointer it had: an array
-  is its own pointer with conversions of its own (`$arrPtr`), and a zero-sized value's is a made-up address.
+* A field holding an array keeps the pointer it had, the array itself, which has conversions of its own
+  (`$arrPtr`). In a program that uses an address outside std (refaddr.rs `Plan::addrs`), a pointer made to such a
+  field or into it tells the runtime where the array sits, its owner's pointer and the field's offset (cg.rs
+  `arr_field`, rt.js `$inField`), so its address and its elements' are the owner's plus the offset; so a reference to
+  an element reached through a reference (`&(*s).xs[i]`) is followed like a field (`tests/addr_arrfield.rs`, found by
+  fuzzing, 2026-11-29). A slot (`MaybeUninit<[T; N]>`) or a zero-sized value keeps the pointer it had, a zero-sized
+  value's a made-up address.
 * Two bugs in docs/REFERENCES.md's step 4: a closure called through `Fn*` (`rust-call`) gets its arguments as a tuple,
   so its callers weren't recorded (refaddr.rs `flat_args`); and `Option<&Option<u32>>` is a class, not null-or-value
   (cg.rs `ref_value`). And one in the optimizer: `x = new T(..); x.$v = y` became `x = y` for pointers too, whose

@@ -383,6 +383,18 @@ function arrayBase(b, s, o) {
   spans.set(b, n);
   return at;
 }
+// arrays that are a field of an object, by the array: [the owner's pointer, the field's offset, the owner's size]. An
+// array is its own pointer, so one into a field doesn't know its owner; where the program uses addresses, a pointer
+// made to such a field (or into it) says (cg.rs `arr_field`), and its address is the owner's plus the offset
+const fieldOf = new WeakMap();
+export function $inField(p, owner, at, n) {
+  const b = p instanceof Elem ? p.b : p;
+  if (Array.isArray(b) || ArrayBuffer.isView(b)) fieldOf.set(b, [owner, at, n]);
+  return p;
+}
+const fieldAt = (f) => ($addrOf(f[0], f[2], 1) + f[1]) >>> 0;
+// where an array's elements start: in its owner, if it is a field of one, else in its own range
+const startOf = (b, s, o) => { const f = fieldOf.get(b); return f !== undefined ? fieldAt(f) : arrayBase(b, s, o); };
 let nextAddr = 0x10000;
 // every placed value by its address, so an address can be turned back into a pointer (exposed provenance).
 // The sorted list of addresses is built only when such a lookup needs it.
@@ -443,6 +455,7 @@ export function $fromExposed(n) {
 export function $addrLow(p, size) {
   if (p === null) return 0;
   if (p instanceof Elem) {
+    if (fieldOf.has(p.b)) return $addrOf(p, size) & 15;
     if (ArrayBuffer.isView(p.b)) return (p.b.byteOffset + p.o * p.b.BYTES_PER_ELEMENT) & 15;
     // (an array is placed at a multiple of 16, so its elements' low bits follow from the stride alone)
     const s = size === undefined ? strides.get(p.b) ?? 16 : strideOf(p.b, size);
@@ -461,10 +474,12 @@ export function $addrOf(p, size, inline) {
   if (p instanceof PunPtr) return $addrOf(p.p) + p.o;
   if (p instanceof BlkPtr) return place(p.k.buf, p.k.buf.byteLength) + p.o;
   if (p instanceof Elem) {
+    const f = fieldOf.get(p.b);
+    if (f !== undefined && ArrayBuffer.isView(p.b)) return (fieldAt(f) + p.o * p.b.BYTES_PER_ELEMENT) >>> 0;
     if (ArrayBuffer.isView(p.b)) return place(p.b.buffer, p.b.buffer.byteLength) + p.b.byteOffset + p.o * p.b.BYTES_PER_ELEMENT;
     const w = viewOf.get(p.b);
     if (w !== undefined) return place(w.k.buf, w.k.buf.byteLength) + w.o + p.o * w.size;
-    const s = strideOf(p.b, size), a = arrayBase(p.b, s, p.o) + p.o * s;
+    const s = strideOf(p.b, size), a = (startOf(p.b, s, p.o) + p.o * s) >>> 0;
     // an object that is the element itself (`inline`: the pointee is a struct, not a Box or reference to one) is at
     // its slot, so the object reached bare (`&v[i]`, kept as the object) gives that slot's address from now on
     if (inline) { const v = p.b[p.o]; if (typeof v === "object" && v !== null) slotOf.set(v, [p.b, p.o]); }
@@ -474,8 +489,10 @@ export function $addrOf(p, size, inline) {
   if (p instanceof SameAt) return ($addrOf(p.p, p.n) + p.at) >>> 0;
   if (p instanceof FieldRef) { let h = 0; for (const c of p.k) h = (h * 31 + c.charCodeAt(0)) & 255; return place(p.o, 16) + 4 + h * 4; }
   if (typeof p === "function") { const a = place(p, 16); fnAt.set(a, p); return a; }
+  const f = fieldOf.get(p);
+  if (f !== undefined) return fieldAt(f);
   const e = slotOf.get(p);
-  if (e !== undefined && e[0][e[1]] === p) { const s = strides.get(e[0]) ?? 16; return arrayBase(e[0], s, e[1]) + e[1] * s; }
+  if (e !== undefined && e[0][e[1]] === p) { const s = strides.get(e[0]) ?? 16; return (startOf(e[0], s, e[1]) + e[1] * s) >>> 0; }
   return place(p, 2048);
 }
 // functions by the address they were given, so that one kept as an integer can be called again

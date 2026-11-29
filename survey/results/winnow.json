@@ -1,7 +1,7 @@
 {
  "crate": "winnow",
  "version": "0.7.15",
- "limonite": "e8c7767",
+ "limonite": "9dc11cf",
  "date": "2026-11-29",
  "native": 310,
  "same": 0,
@@ -1558,5 +1558,5 @@
    "js": "not run"
   }
  ],
- "problem": "JS build fails: error[E0425]: cannot find value `PATH_SEPARATOR` in this scope --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/term-transcript-0.2.0/src/shell/mod.rs:193:31 |"
+ "problem": "JS build fails: error[E0433]: cannot find `unix` in `os` --> /Users/josephhenrygilbyiv/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/snapbox-0.6.21/src/dir/ops.rs:139:14 |"
 }

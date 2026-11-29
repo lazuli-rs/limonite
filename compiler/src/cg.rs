@@ -618,7 +618,7 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                 (a, k) => return Err(format!("reborrow {a:?} as {k:?}")),
             });
         }
-        Ok(match tk {
+        let e = match tk {
             Kind::Void => E::Undef,
             Kind::RefVal(_) => pl.e,
             Kind::Slice(_) | Kind::Dyn => pl.e,
@@ -631,7 +631,33 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                 e => { if raw || true { E::New("Cell".into(), vec![e]) } else { unreachable!() } }
             },
             k => return Err(format!("address of {} as {k:?}", pl.ty)),
-        })
+        };
+        // (a pointer: a reference kept as its value, a number, has no address to give)
+        if matches!(tk, Kind::Ref(_) | Kind::Raw(_)) { self.arr_field(p, e) } else { Ok(e) }
+    }
+    /// A pointer to an array that is a field of an object, or to one of its elements, in a program that uses addresses
+    /// (refaddr.rs `Plan::addrs`): an array is its own pointer, so the runtime is told where it sits, its owner's
+    /// pointer and the field's offset (rt.js `$inField`), and its address is the owner's plus that offset
+    fn arr_field(&self, p: &Place<'tcx>, e: E) -> R<E> {
+        let cx = self.cx;
+        if !cx.ref_plan.as_ref().is_some_and(|pl| pl.addrs) { return Ok(e) }
+        let pr = &p.projection;
+        let k = match pr.last() { Some(ProjectionElem::Index(_) | ProjectionElem::ConstantIndex { .. }) => pr.len() - 1, _ => pr.len() };
+        let Some(ProjectionElem::Field(i, t)) = k.checked_sub(1).map(|j| pr[j]) else { return Ok(e) };
+        if !matches!(cx.kind(t), Kind::Arr(..)) { return Ok(e) }
+        let (variant, n) = match k.checked_sub(2).map(|j| pr[j]) { Some(ProjectionElem::Downcast(_, v)) => (Some(v), k - 2), _ => (None, k - 1) };
+        let prefix = Place { local: p.local, projection: cx.tcx.mk_place_elems(&pr[..n]) };
+        let owner = prefix.ty(&self.body.local_decls, cx.tcx).ty;
+        if !cx.sized(owner) || cx.is_slot(owner) || !cx.ind(owner) { return Ok(e) }
+        // (a property of the owner's object, not the owner itself, a newtype kept as its array, or a view onto it)
+        if !matches!(self.field(&Pl { e: E::Undef, ty: owner, variant }, i, t)?, E::Mem(o, _) if *o == E::Undef) { return Ok(e) }
+        let lay = match variant { Some(v) => cx.for_variant(owner, v), None => cx.layout(owner) };
+        let off = lay.fields.offset(i.as_usize()).bytes() as u32;
+        let size = cx.layout(owner).size.bytes() as u32;
+        // (the owner's pointer as a reference to it whose address is used has it: through a pointer kept beside a
+        // reference, a field a `SubField` of its own owner's)
+        let o = self.side_ptr(&prefix, owner)?;
+        Ok(call("$inField", vec![e, o, num(off), num(size)]))
     }
     /// Reads a place as a value that the program now owns.
     fn read(&self, p: &Place<'tcx>, is_move: bool) -> R<E> {
@@ -1524,9 +1550,9 @@ impl<'a, 'tcx> F<'a, 'tcx> {
     /// The pointer a reference to `q` keeps beside it: for a field, a `SubField` of its owner's pointer (rt.js), so that
     /// its address is its owner's plus the field's offset: the owner reached through a reference that keeps its pointer,
     /// an element, or a local
-    fn side_ptr(&mut self, q: &Place<'tcx>, inner: Ty<'tcx>) -> R<E> {
+    fn side_ptr(&self, q: &Place<'tcx>, inner: Ty<'tcx>) -> R<E> {
         let cx = self.cx;
-        let plain = |me: &mut Self| me.address(q, Ty::new_imm_ptr(cx.tcx, inner));
+        let plain = |me: &Self| me.address(q, Ty::new_imm_ptr(cx.tcx, inner));
         let n = q.projection.iter().rposition(|e| !matches!(e, ProjectionElem::Field(..) | ProjectionElem::Downcast(..))).map_or(0, |i| i + 1);
         if n == q.projection.len() || !crate::refaddr::objects() { return plain(self) }
         // (a field holding an array, or a slot (`MaybeUninit<[T; N]>`): an array is its own pointer, with conversions of
