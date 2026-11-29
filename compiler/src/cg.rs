@@ -1032,6 +1032,31 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                 let bytes = if cx.storage(*a) == "Uint8Array" { e } else { call("$bits", vec![e, glob("Uint8Array")]) };
                 call("$bytesToStructs", vec![bytes, l, num(*m as u32)])
             }
+            // an array of Options of a number or bool kept as null-or-value, with a niche for None (`Option<NonZeroU8>`,
+            // `Option<bool>`): None as the niche's value, and back
+            (Kind::Arr(a, _), Kind::Arr(c, _)) if self.niche_elem(*a).is_some() && !matches!(self.k(*c), Kind::EnumOpt { .. }) => {
+                let (nv, _) = self.niche_elem(*a).unwrap();
+                let bytes = Ty::new_array(cx.tcx, cx.tcx.types.u8, cx.layout(from).size.bytes());
+                self.transmute(call("$nicheOut", vec![e, num(nv as u32), glob(cx.storage(cx.tcx.types.u8))]), bytes, to)?
+            }
+            (Kind::Arr(a, _), Kind::Arr(c, m)) if self.niche_elem(*c).is_some() && !matches!(self.k(*a), Kind::EnumOpt { .. }) => {
+                let (nv, b) = self.niche_elem(*c).unwrap();
+                let bytes = Ty::new_array(cx.tcx, cx.tcx.types.u8, cx.layout(to).size.bytes());
+                call("$nicheIn", vec![self.transmute(e, from, bytes)?, num(nv as u32), E::Bool(b), num(*m as u32)])
+            }
+            (Kind::Arr(a, _), Kind::Num(..) | Kind::Big(..)) if self.niche_elem(*a).is_some() => {
+                let (nv, _) = self.niche_elem(*a).unwrap();
+                let bytes = Ty::new_array(cx.tcx, cx.tcx.types.u8, cx.layout(from).size.bytes());
+                self.transmute(call("$nicheOut", vec![e, num(nv as u32), glob("Uint8Array")]), bytes, to)?
+            }
+            (Kind::Num(..) | Kind::Big(..), Kind::Arr(c, m)) if self.niche_elem(*c).is_some() => {
+                let (nv, b) = self.niche_elem(*c).unwrap();
+                let bytes = Ty::new_array(cx.tcx, cx.tcx.types.u8, cx.layout(to).size.bytes());
+                call("$nicheIn", vec![self.transmute(e, from, bytes)?, num(nv as u32), E::Bool(b), num(*m as u32)])
+            }
+            (Kind::Arr(a, _), Kind::Num(..) | Kind::Big(..)) | (Kind::Num(..) | Kind::Big(..), Kind::Arr(a, _)) if matches!(self.k(*a), Kind::EnumOpt { .. } | Kind::EnumAny(_) | Kind::EnumClass | Kind::EnumErr { .. }) => return Err(format!("transmute {from} to {to}: an array of values that have no bytes here")),
+            // (other enums kept as JS values have no bytes here: refused, rather than read as numbers)
+            (Kind::Arr(a, n), Kind::Arr(c, m)) if !(n == m && cx.storage(*a) == cx.storage(*c) && cx.layout(*a).size == cx.layout(*c).size) && [*a, *c].iter().any(|x| matches!(self.k(*x), Kind::EnumOpt { .. } | Kind::EnumAny(_) | Kind::EnumClass | Kind::EnumErr { .. } | Kind::Vec(_) | Kind::Slice(_) | Kind::Dyn)) => return Err(format!("transmute {from} to {to}: an array of values that have no bytes here")),
             (Kind::Arr(a, n), Kind::Arr(c, m)) => if n == m && cx.storage(*a) == cx.storage(*c) { e } else if matches!(self.k(*c), Kind::Bool) { call("$bools", vec![call("$bits", vec![e, glob("Uint8Array")])]) } else { call("$bits", vec![e, glob(cx.storage(*c))]) },
             (Kind::Arr(..), Kind::Big(128, sg)) => call("$u128of", vec![call("$bits", vec![e, glob("BigUint64Array")]), E::Bool(*sg)]),
             (Kind::Big(128, _), Kind::Arr(c, _)) => call("$bits", vec![call("$u128", vec![e]), glob(cx.storage(*c))]),
@@ -1046,6 +1071,16 @@ impl<'a, 'tcx> F<'a, 'tcx> {
         })
     }
 
+    /// A one-byte Option of a number or bool kept as null-or-value, with a niche for None: the niche's value, and whether
+    /// the payload is a bool
+    fn niche_elem(&self, t: Ty<'tcx>) -> Option<(u128, bool)> {
+        let cx = self.cx;
+        let Kind::EnumOpt { some, ty, .. } = self.k(t) else { return None };
+        if cx.layout(t).size.bytes() != 1 { return None }
+        let b = matches!(self.k(ty), Kind::Bool);
+        if !b && !matches!(self.k(ty), Kind::Num(8, false, false) | Kind::EnumNum) { return None }
+        cx.niche_of_null(cx.peel(t), VariantIdx::from_u32(1 - some.as_u32())).map(|n| (n, b))
+    }
     /// `$layout(Class, size, [[field, offset, kind]])` for a struct made of numbers, bools, pointers, byte arrays and such structs.
     fn byte_layout(&self, t: Ty<'tcx>, depth: u32) -> Option<E> {
         // (a newtype is its field, as `k` sees it: core's `Unaligned<T>` in read_unaligned is a `T`)

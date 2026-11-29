@@ -176,6 +176,9 @@ const mkLayout = (C, n, F) => ({ n,
 // once it has one, as natively its memory is
 export const $inPlace = (cur, x) => (cur === undefined || cur === x ? x : (cur.$set(x), cur));
 export const $inPlaceArr = (cur, x) => (cur === undefined || cur === x ? x : ($setArr(cur, x), cur));
+// an array of one-byte Options kept as null-or-value (a number or bool), as bytes with None as the niche's value, and back
+export const $nicheOut = (a, nv, C) => Uint8Array.from(a, (x) => (x === null ? nv : x === true ? 1 : x === false ? 0 : x));
+export const $nicheIn = (u, nv, bool, n) => Array.from({ length: n }, (_, i) => (u[i] === nv ? null : bool ? u[i] !== 0 : u[i]));
 // An array of plain structs as bytes, and bytes as `n` of them, through the struct's layout (cg.rs `transmute`;
 // an array of objects that are references is their addresses, `$bits`)
 export function $structsToBytes(a, L) { const k = new Block(new ArrayBuffer(a.length * L.n), null); for (let i = 0; i < a.length; i++) L.set(k, i * L.n, a[i]); return k.u8; }
