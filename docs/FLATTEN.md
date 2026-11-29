@@ -1,6 +1,6 @@
 # Arrays of arrays, and unions with struct members
 
-Status: a proposal (2026-11-29), not built. The torture tests (docs/TORTURE.md, `pending/`) found both: values that
+Status: built 2026-11-29, both as B (below): flat views over the rows (rt.js `flatOf`, `$reshape`, rows placed in their outer array by `$inField`), and unions as bytes with struct members as views (rt.js `$structAt`). Proposed the same day: The torture tests (docs/TORTURE.md, `pending/`) found both: values that
 are silently wrong. This note says what breaks, two ways to fix each, and which one to take.
 
 ## Arrays of arrays

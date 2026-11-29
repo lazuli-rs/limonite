@@ -657,7 +657,18 @@ impl<'a, 'tcx> F<'a, 'tcx> {
         let cx = self.cx;
         if !cx.ref_plan.as_ref().is_some_and(|pl| pl.addrs) { return Ok(e) }
         let pr = &p.projection;
-        let k = match pr.last() { Some(ProjectionElem::Index(_) | ProjectionElem::ConstantIndex { .. }) => pr.len() - 1, _ => pr.len() };
+        // (the array place: the place itself when it is an array, else the one its last index is into)
+        let own_arr = matches!(cx.kind(cx.peel(p.ty(&self.body.local_decls, cx.tcx).ty)), Kind::Arr(..));
+        let k = match pr.last() { Some(ProjectionElem::Index(_) | ProjectionElem::ConstantIndex { .. }) if !own_arr => pr.len() - 1, _ => pr.len() };
+        // a row of an array of arrays (`&m[1]`, `&m[1][2]`): it sits in its outer array, at the row's element there
+        if let Some(ProjectionElem::Index(_) | ProjectionElem::ConstantIndex { .. }) = k.checked_sub(1).map(|j| pr[j]) {
+            let row = Place { local: p.local, projection: cx.tcx.mk_place_elems(&pr[..k]) };
+            let rt = row.ty(&self.body.local_decls, cx.tcx).ty;
+            if !matches!(cx.kind(cx.peel(rt)), Kind::Arr(..)) { return Ok(e) }
+            let at = self.place(&row)?.e;
+            if !matches!(at, E::Idx(..)) { return Ok(e) }
+            return Ok(call("$inField", vec![e, E::Ref(b(at)), num(0), num(cx.layout(rt).size.bytes() as u32)]));
+        }
         let Some(ProjectionElem::Field(i, t)) = k.checked_sub(1).map(|j| pr[j]) else { return Ok(e) };
         if !matches!(cx.kind(t), Kind::Arr(..)) { return Ok(e) }
         let (variant, n) = match k.checked_sub(2).map(|j| pr[j]) { Some(ProjectionElem::Downcast(_, v)) => (Some(v), k - 2), _ => (None, k - 1) };
@@ -874,6 +885,9 @@ impl<'a, 'tcx> F<'a, 'tcx> {
         }
         match (self.k(from), self.k(to)) {
             (Kind::Arr(a, _), Kind::Arr(..)) if cx.peel(a) == cx.peel(to) => return call("$arrPtr", vec![e]),
+            // (an array of arrays as one array of their elements, `[[T; N]; M]` as `[T; N * M]`: a flat view of the rows)
+            (Kind::Arr(a, n), Kind::Arr(c, m)) if matches!(self.k(a), Kind::Arr(x, k) if cx.peel(x) == cx.peel(c) && k * n == m) => return call("$flatRows", vec![e]),
+            (Kind::Arr(a, n), Kind::Arr(c, m)) if matches!((self.k(a), self.k(c)), (Kind::Arr(x, k), Kind::Arr(y, j)) if cx.peel(x) == cx.peel(y) && k * n == j * m && k != j) => { let Kind::Arr(_, j) = self.k(c) else { unreachable!() }; return call("$reshape", vec![e, num(j as u32)]) }
             (Kind::Arr(a, n), Kind::Arr(c, m)) if cx.peel(a) == cx.peel(c) => return if n == m { e } else { call("$ptrArr", vec![call("$arrPtr", vec![e]), num(m as u32)]) },
             // an array of one number type as an array of another (`[u32; 64]` as `[u8; 256]`, rand_chacha's results):
             // a typed view of the same memory, so that writes through either reach the other
@@ -1059,6 +1073,13 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             (Kind::Arr(a, _), Kind::Num(..) | Kind::Big(..)) | (Kind::Num(..) | Kind::Big(..), Kind::Arr(a, _)) if matches!(self.k(*a), Kind::EnumOpt { .. } | Kind::EnumAny(_) | Kind::EnumClass | Kind::EnumErr { .. }) => return Err(format!("transmute {from} to {to}: an array of values that have no bytes here")),
             // (other enums kept as JS values have no bytes here: refused, rather than read as numbers)
             (Kind::Arr(a, n), Kind::Arr(c, m)) if !(n == m && cx.storage(*a) == cx.storage(*c) && cx.layout(*a).size == cx.layout(*c).size) && [*a, *c].iter().any(|x| matches!(self.k(*x), Kind::EnumOpt { .. } | Kind::EnumAny(_) | Kind::EnumClass | Kind::EnumErr { .. } | Kind::Vec(_) | Kind::Slice(_) | Kind::Dyn)) => return Err(format!("transmute {from} to {to}: an array of values that have no bytes here")),
+            // (an array of arrays from a flat one, by value: the flat one, of the rows' element type, cut into rows)
+            (Kind::Arr(a, n), Kind::Arr(c, m)) if matches!(self.k(*c), Kind::Arr(..)) && !matches!((self.k(*a), self.k(*c)), (Kind::Arr(_, i), Kind::Arr(_, j)) if i == j) => {
+                let Kind::Arr(c2, k) = self.k(*c) else { unreachable!() };
+                let _ = n;
+                let flat = Ty::new_array(cx.tcx, c2, k * *m);
+                call("$rows", vec![self.transmute(e, from, flat)?, num(k as u32)])
+            }
             (Kind::Arr(a, n), Kind::Arr(c, m)) => if n == m && cx.storage(*a) == cx.storage(*c) { e } else if matches!(self.k(*c), Kind::Bool) { call("$bools", vec![call("$bits", vec![e, glob("Uint8Array")])]) } else { call("$bits", vec![e, glob(cx.storage(*c))]) },
             (Kind::Arr(..), Kind::Big(128, sg)) => call("$u128of", vec![call("$bits", vec![e, glob("BigUint64Array")]), E::Bool(*sg)]),
             (Kind::Big(128, _), Kind::Arr(c, _)) => call("$bits", vec![call("$u128", vec![e]), glob(cx.storage(*c))]),

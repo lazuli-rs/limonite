@@ -239,7 +239,61 @@ export function $load32(p, k = 0) {
   if (p instanceof Elem && p.b instanceof Uint8Array && p.o + k + 4 <= p.b.length) { const b = p.b, o = p.o + k; return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0; }
   return $pcast(k ? $padd(p, k) : p, $D.Uint32Array, 4, $D.Uint8Array).$v;
 }
-export const $arrPtr = (a) => (a instanceof ArrWin ? new Elem(a.b, a.o) : a instanceof Elem || a instanceof FieldRef || a instanceof Cell ? new Elem(a.$v, 0) : a instanceof Addr ? a : new Elem(a, 0));
+// (a row of an array of arrays: its first element in a flat view of all the rows, so a pointer or a slice from it
+// may run past the row's end, as natively the rows are one run, docs/FLATTEN.md)
+export const $arrPtr = (a) => (a instanceof ArrWin ? new Elem(a.b, a.o) : a instanceof Elem && isRow(a.b, a.o) ? new Elem(flatOf(a.b), a.o * a.b[a.o].length) : a instanceof Elem || a instanceof FieldRef || a instanceof Cell ? new Elem(a.$v, 0) : a instanceof Addr ? a : new Elem(a, 0));
+const isRow = (b, o) => !ArrayBuffer.isView(b) && o < b.length && (ArrayBuffer.isView(b[o]) || Array.isArray(b[o]));
+// An array of arrays (rows) seen as one run of their elements, one level down: element k is rows[k / N][k % N], read
+// and written there; its length follows the rows (a Vec<[T; N]> that grows). One view per array of rows.
+const flats = new WeakMap();
+function flatOf(rows) {
+  let v = flats.get(rows);
+  if (v !== undefined) return v;
+  const N = () => (rows.length ? rows[0].length : 0), len = () => rows.length * N();
+  const ix = (k) => (typeof k === "string" && /^\d+$/.test(k) ? +k : -1);
+  const at = (i) => { const n = N(); return [rows[Math.floor(i / n)], i % n]; };
+  v = new Proxy([], {
+    get: (t, k, r) => {
+      const i = ix(k);
+      if (i >= 0) { if (i >= len()) return undefined; const [row, j] = at(i); return row[j]; }
+      if (k === "length") return len();
+      // (a copy, `[T; N * M]` read by value: of the rows' element type)
+      if (k === "slice") return (a = 0, e = len()) => { const C = ArrayBuffer.isView(rows[0]) ? rows[0].constructor : Array, c = new C(Math.max(0, e - a)); for (let i = a; i < e; i++) c[i - a] = r[i]; return c; };
+      // (as a typed array's: a live view of a part, and a copy into it, for windows over the run, `ArrWin`)
+      if (k === "subarray") return (a = 0, e = len()) => partOf(r, a, e);
+      if (k === "set") return (src, o = 0) => { for (let i = 0; i < src.length; i++) r[o + i] = src[i]; };
+      return Reflect.get(t, k, r);
+    },
+    set: (t, k, x) => { const i = ix(k); if (i < 0) return Reflect.set(t, k, x); if (i < len()) { const [row, j] = at(i); row[j] = x; } return true; },
+  });
+  flats.set(rows, v);
+  rowsOf.set(v, rows);
+  // (its addresses are the rows': it starts where its outer array does, its elements as far apart as theirs)
+  fieldOf.set(v, [rows, 0, 16]);
+  if (rows.length && ArrayBuffer.isView(rows[0])) strides.set(v, rows[0].BYTES_PER_ELEMENT);
+  return v;
+}
+const rowsOf = new WeakMap();
+// elements a to e of a flat view, live
+function partOf(f, a, e) {
+  const n = e - a, ix = (k) => (typeof k === "string" && /^\d+$/.test(k) ? +k : -1);
+  return new Proxy([], {
+    get: (t, k, r) => { const i = ix(k); if (i >= 0) return i < n ? f[a + i] : undefined; if (k === "length") return n; if (k === "slice") return (x = 0, y = n) => f.slice(a + x, a + y); if (k === "subarray") return (x = 0, y = n) => partOf(f, a + x, a + y); if (k === "set") return (src, o = 0) => f.set(src, a + o); return Reflect.get(t, k, r); },
+    set: (t, k, x) => { const i = ix(k); if (i < 0) return Reflect.set(t, k, x); if (i < n) f[a + i] = x; return true; },
+  });
+}
+// `*const [[T; N]; M]` as `*const [T; N * M]`: the flat view of the rows
+export const $flatRows = (p) => flatOf($arr(p));
+// `*const [[T; N]; M]` as `*const [[T; K]; L]` (N * M = K * L): rows of K over the flat view, live (swaps copy first)
+export function $reshape(p, k) {
+  const f = flatOf($arr(p)), m = () => Math.floor(f.length / k), ix = (x) => (typeof x === "string" && /^\d+$/.test(x) ? +x : -1);
+  const v = new Proxy([], {
+    get: (t, x, r) => { const i = ix(x); if (i >= 0) return i < m() ? partOf(f, i * k, (i + 1) * k) : undefined; if (x === "length") return m(); return Reflect.get(t, x, r); },
+    set: (t, x, y) => { const i = ix(x); if (i < 0) return Reflect.set(t, x, y); if (i < m()) for (let j = 0; j < k; j++) f[i * k + j] = y[j]; return true; },
+  });
+  windows.add(v);
+  return v;
+}
 // `*const [T; N]` to `*const [T]`: the slice at the array's first element, whichever form its pointer takes
 export const $arrSlice = (a, n) => { const p = $arrPtr(a); return new Slice(p.b, p.o, n); };
 // A pointer to [T; N] inside a longer run of T. The arrays it hands out are views of the same memory.
@@ -295,8 +349,12 @@ export function $ptrArr(p, n, ro) {
   }
   // a pointer to a whole array is the array itself; to part of a longer one, a window onto it
   if (p instanceof Elem) {
+    // (in a flat view of rows, at a row's start, as a pointer to that row, which slices go on from: as_chunks of an
+    // as_flattened)
+    const rows = rowsOf.get(p.b);
+    if (rows !== undefined && rows.length && rows[0].length === n && p.o % n === 0) return new Elem(rows, p.o / n);
     if (p.o === 0 && p.b.length === n) return p.b;
-    if (ArrayBuffer.isView(p.b)) return new ArrWin(p.b, p.o, n);
+    if (ArrayBuffer.isView(p.b) || rows !== undefined) return new ArrWin(p.b, p.o, n);
     // part of a plain JS array: nothing can change it while it is shared, so a copy reads the same
     if (ro) return p.b.slice(p.o, p.o + n);
   }
@@ -460,6 +518,8 @@ function arrayBase(b, s, o) {
 // made to such a field (or into it) says (cg.rs `arr_field`), and its address is the owner's plus the offset
 const fieldOf = new WeakMap();
 export function $inField(p, owner, at, n) {
+  // (a row's pointer as an element of its outer array, the owner's own array: its address is that already)
+  if (p instanceof Elem && owner instanceof Elem && p.b === owner.b) return p;
   const b = p instanceof Elem ? p.b : p;
   if (Array.isArray(b) || ArrayBuffer.isView(b)) fieldOf.set(b, [owner, at, n]);
   return p;
@@ -519,7 +579,14 @@ export function $fromExposed(n) {
   const o = ref.deref(), at = n - start;
   if (o === undefined) return new Addr(n);
   if (o instanceof ArrayBuffer) return new Elem(new Uint8Array(o), at);
-  if (Array.isArray(o)) { const s = strides.get(o) ?? 16; return at % s === 0 ? new Elem(o, at / s) : new Addr(n); }
+  if (Array.isArray(o)) {
+    const s = strides.get(o) ?? 16;
+    if (at % s === 0) return new Elem(o, at / s);
+    // (inside a row of an array of rows: the element there, in the rows' flat view)
+    let f = o; while (isRow(f, 0) && !ArrayBuffer.isView(f[0])) f = flatOf(f);
+    if (isRow(f, 0) && ArrayBuffer.isView(f[0])) { const w = f[0].BYTES_PER_ELEMENT; if (at % w === 0) return new Elem(flatOf(f), at / w); }
+    return new Addr(n);
+  }
   return at === 0 ? o : new Off(o, at);
 }
 // the low 4 bits of a pointer's address (alignment checks: `p as usize & 7`), without giving its object an address:

@@ -11,6 +11,8 @@ fn empty<'tcx>(f: &F<'_, 'tcx>, t: Ty<'tcx>) -> E { f.cx.array_lit(t, vec![]) }
 fn zero<'tcx>(f: &F<'_, 'tcx>, t: Ty<'tcx>) -> E {
     match f.k(t) { Kind::Bool => E::Bool(false), Kind::Num(..) | Kind::EnumNum => num(0), Kind::Big(..) => E::Big("0".into()), Kind::Raw(_) | Kind::EnumOpt { .. } => E::Null,
         Kind::Struct => { let a = f.cx.fields(f.cx.peel(t), rustc_abi::FIRST_VARIANT).into_iter().filter(|x| !f.cx.void(x.1)).map(|x| zero(f, x.1)).collect(); E::New(f.cx.class(f.cx.peel(t)), a) }
+        // (an array: a typed array is made zeroed; any other, its elements' zero each, `vec![[0u8; 3]; 2]`)
+        Kind::Arr(e, n) => match f.cx.storage(e) { "Array" => call("$repeat", vec![zero(f, e), num(n as u32)]), s => E::New(s.into(), vec![num(n as u32)]) },
         _ => E::Undef }
 }
 fn ref_is_ptr<'tcx>(cx: &crate::cg::Cx<'tcx>, t: Ty<'tcx>) -> bool { !cx.ind(t) && matches!(cx.kind(Ty::new_imm_ref(cx.tcx, cx.tcx.lifetimes.re_erased, t)), Kind::Ref(_)) }
