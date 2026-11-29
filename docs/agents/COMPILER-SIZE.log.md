@@ -180,3 +180,115 @@ Tried and dropped:
 3. Let `port::js::Js` handles be known objects (round 1's 3), rt.js (4), closures (5).
 4. The rest of the labels: the default that computes something would need a copy per test (does not pay, above) or
    a comma expression in the test (smaller, less readable); not worth it at 1.4 KB names-kept.
+
+## Round 3 (2026-11-29): panic sites, copies into named variables
+
+Measured on a copy of the lazuli repository (outside both repositories; limonite-port 0.1.3 from crates.io), built
+with this branch's backend, with `LIMONITE_RUSTFLAGS=--remap-path-prefix=<copy>=~/career/lazuli-rs/lazuli`, so the
+panic locations are those of a build in the real checkout (without it, the copy's longer path alone adds 7.7 KB
+minified to the counter). "Minified" is esbuild `--bundle --format=esm --minify` and brotli 11 of that, as lazuli's
+`harness/size.mjs`, in exact bytes. "Before" is `main` at fca3e56 (Limonite 0.1.3): the counter is 161707 B
+minified, 40043 B brotli, TodoMVC 234039 B and 53840 B. (Both are about 12 KB minified larger than after round 2,
+from the lazuli changes since; none of it is refaddr's: no `SubField`, `SameAt` or `slotOf` in either.)
+
+Panic sites in the counter, names kept: 58 `$panic(msg, loc)`, 6.8 KB; with `$oob` and the borrow panics, 151
+location strings, 8.8 KB minified (TodoMVC 266, 14.9 KB). Nearly all are cold (`x === null && $panic(..)`): 67
+`$panic`, 63 `$oob`, 18 `panic_already_(mutably_)borrowed`, 2 `slice_index_fail`, 1 `swap`.
+
+### Kept
+
+1. **f5faf84, rustc's `-Zlocation-detail`** (cg.rs `loc_str`). The backend wrote every location itself and ignored
+   the flag. Now a location leaves out what the flag leaves out, as rustc's caller_location does: `<redacted>` for
+   the file, 0 for a line or column. So `-Zlocation-detail=none` makes a panic print `panicked at <redacted>:0:0:`
+   with its message, and `Location::caller()` say `<redacted>`, exactly as the native build with the flag (checked
+   natively with the pinned nightly). An explicit opt-in, Rust's own, passed in `LIMONITE_RUSTFLAGS`; without it the
+   output is byte for byte the same (counter and TodoMVC compared). A panic still stops the program with its
+   message; only the location goes. Tests: tests/locdetail.rs (`=line`: Location's fields, Display and Debug, through
+   `#[track_caller]`), programs/panics/locdetail.rs (`=none`, an unwrap); the harness reads a `// rustc-flags:` line
+   for both builds. Not covered: std's non-generic functions compiled in std natively keep their locations there,
+   and rt.js's own two (`capacity overflow`, the print failure) are written out; the backend redacts std code it
+   compiles, as the native build does for what it compiles.
+
+   | | default | `-Zlocation-detail=none` |
+   |---|---|---|
+   | counter, minified | 161707 B, 40043 B brotli | 155347 B, **39240 B brotli** (-803 B, 2.0%) |
+   | TodoMVC, minified | 234039 B, 53840 B brotli | 223465 B, **52790 B brotli** (-1050 B, 1.95%) |
+
+   Whether Lazuli's release builds should pass it is Lazuli's call (it changes what a panic prints): written up
+   below, not done.
+2. **2133414, js.rs `merge_copies`** (lead 2). `let (id, gen) = match .. { .. }` left `const id = t18; const gen =
+   t19;` after the match: t18 is set on each way, so `copies` (single assignments only) kept the copy, and
+   `local_copies` works within a block. The new pass gives the copy's uses to the first variable, with the copy's
+   name, when the copy dominates them (js.rs `idoms`) and no way from it sets the first again (no assignment later in
+   its block or in a block reachable from it). Refused: cells; a different 64-bit (`big`) or `slice` mark; a
+   variable assigned in an arrow, through a pointer (`E::Ref`) or by `$postinc`; a copy that is a parameter's second
+   value. It also lets shortcircuit join tests the copy sat between (`if (c !== null) { const t17 = c; if (..)`).
+   Switch: `JS_SKIP=merge_copies` (byte for byte the output of `main`). Test: tests/mergecopies.rs, the merged
+   shapes and the copies that must stay (the first variable set again after the copy, in a loop with a closure per
+   round, 64-bit values).
+
+   | | before | after |
+   |---|---|---|
+   | counter, `limonite size` | 279.7 KB, 46.1 KB brotli | 278.5 KB, 45.8 KB brotli |
+   | counter, minified | 161707 B, 40043 B brotli | 161430 B, **39921 B brotli** (-122 B) |
+   | TodoMVC, `limonite size` | 424.1 KB, 63.1 KB brotli | 422.5 KB, 62.8 KB brotli |
+   | TodoMVC, minified | 234039 B, 53840 B brotli | 233603 B, **53745 B brotli** (-95 B) |
+
+   `x = y` copies left in the counter (`const|let a = b;`): 84 to 65. What is left is mostly a copy whose source is
+   set again after it (`const l = s` at the top of a list walk, a loop's `let t2 = t`), which is a real second value.
+
+   Speed (lazuli `harness/speed.mjs`, 5 rounds, median ms, off / on, interleaved three times): counter 30 / 31,
+   29 / 29, 30 / 30; TodoMVC 152 / 152, 149 / 151, 151 / 148. No difference beyond noise. (`-Zlocation-detail` only
+   shortens strings read when a program panics: not measured.)
+
+Gates, on the final tree: `cargo build` and `cargo test` in compiler/ (1 passed); `node harness/run.mjs` 132 of 132
+agree (with the three new programs) and jscrates 10 of 10; `limonite test` in port/ 64 passed (in 8 runs; one other
+run, right after a `cargo test`, reported 63 passed and 1 failed, which its log did not keep and 7 reruns did not
+repeat); the crate survey on regex, serde_json, nom, chrono, bytes, smallvec (toml has no tests to run):
+`survey/changed.mjs` says no outcome changed, `--report --strict` clean (13748 of 14236; the regenerated files not
+committed); lazuli's `harness/check.mjs examples` on the copy with `LIMONITE` set to this branch: all 32 checks passed (every example's `limonite build`, `web-check.mjs` and native `cargo test`, Blitz offscreen); and the counter and TodoMVC built with `-Zlocation-detail=none` pass their `web-check.mjs`. Solid's suite was not run (not set up).
+
+### Tried and dropped
+
+* **The file of each cold location a module constant**: `$panic(msg, scheduler$rs + ":918:40")`, with
+  `const scheduler$rs = "~/career/lazuli-rs/lazuli/signals/src/core/scheduler.rs"` once (cg.rs `loc_cold`, only
+  where the string is made when the program panics: `$panic`, `$oob`, a call that never returns, so no path that
+  goes on concatenates). The same text when printed. Minified 161707 to 155952 B (counter) and 234039 to 223824 B
+  (TodoMVC), gzip -153 B and -280 B, but brotli -33 B and **+49 B** (constants at the end of the module), -44 B and
+  **+45 B** (at its start). Brotli already codes a repeated path as a short back-reference; the minifier's two-letter
+  names cost about as much. (A text rewrite of the bundle with names `Q0`..`Qr` at the top gave -73 B and -251 B, so
+  the outcome depends on what names esbuild picks: noise.)
+* **One constant for "called `Option::unwrap()` on a `None` value"** (40 of the counter's 58 `$panic`s): estimated
+  on the bundle, -51 B (counter), +83 B (TodoMVC) brotli.
+* **`merge_copies` for a source set again later, when every use of the copy comes before that** (and the copy is in
+  no arrow): 3 more copies in the counter; brotli -31 B (counter), +12 B (TodoMVC). Not worth the harder reasoning.
+* Not tried, as not allowed by default: dropping the `x === null && $panic(..)` before a field read (JS would throw
+  a TypeError instead of Rust's panic message).
+
+### For Lazuli (not done: the main conversation's call)
+
+`lazuli build` for release could pass `-Zlocation-detail=none` (through `LIMONITE_RUSTFLAGS`, which the lazuli CLI
+already sets for the platform cfg), with a flag or a profile setting that says panics then name no source
+location. -0.8 KB brotli on the counter, -1.0 KB on TodoMVC.
+
+### Found, not fixed
+
+* `undefined;` statements in the output, where a dead `new Value(undefined, TYPEID22, call_once$22)` was: 1 in the
+  counter on `main` (2 with merge_copies), 9 in TodoMVC; and `if (args.len < 1) { new Value(..) }` (handler$closure,
+  a branch that does nothing). Harmless, but a statement with no effect that the optimizer's last pass should have
+  dropped: something after it (module.rs's printing) turns the `new` into `undefined`.
+* `limonite` sets `CARGO_ENCODED_RUSTFLAGS`, so a user's `RUSTFLAGS` are silently ignored; `LIMONITE_RUSTFLAGS` is the
+  way in, documented only in bin/limonite.mjs.
+* A crate outside the home folder (a path dependency in /tmp, say) keeps its absolute path in panic locations: the
+  remappings cover only the home folder, the checkout and the working directory.
+
+### Next leads, ranked
+
+1. `-Cpanic=immediate-abort` (Rust's own opt-in, nightly): panics with no message at all, so no message text and no
+   formatting of a panic's arguments (`$show(t.e, Thrown$fmt)` and the Debug impls it keeps). rustc refuses it with
+   a std built for `panic=abort`: it needs a second sysroot built with it, and the backend to compile a panic to an
+   abort. Measure first how much of the counter only panics reach (`limonite size --why`).
+2. Let `port::js::Js` handles be known objects (round 1's 3), rt.js (4), closures (5): unchanged.
+3. The `undefined;` statements above, and dead `new X(..)` statements generally (about 4 in the counter).
+4. Panic sites by default: nothing left that pays in brotli without changing what is printed (both tries above are
+   noise). The location strings are 5% of the minified counter, 2% of its brotli (what `=none` saves).
