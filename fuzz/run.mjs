@@ -22,7 +22,8 @@ export function check(src, keep) {
   // (the oracle's build of it, which the harness keeps beside the repository's tests: not for fuzzed programs)
   const wasm = path.join(ROOT, "build/oracle", path.relative(ROOT, src).replaceAll("/", "_").replace(/\.rs$/, ".wasm"));
   fs.rmSync(wasm, { force: true });
-  if (want.kind !== "ran" || want.code !== 0) return { kind: "generator", detail: (want.err ?? "").slice(0, 400) };
+  // (a panic, 101, is an outcome to compare: the harness's compare checks its message and location)
+  if (want.kind !== "ran" || (want.code !== 0 && want.code !== 101)) return { kind: "generator", detail: (want.err ?? "").slice(0, 400) };
   // (a program that prints nothing proves nothing: the harness's compare says so, which is no difference)
   if (want.out === "") return { kind: "generator", detail: "prints nothing" };
   const js = src.replace(/\.rs$/, ".js");

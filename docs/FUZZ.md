@@ -20,9 +20,22 @@ pointer, a `$psub` that only failed without the optimizer) made the case for gen
 * **fuzz/reduce.mjs** `<found>/<seed>/prog.rs`: the program cut down, lines taken away while it still builds natively
   and differs the same way, as `small.rs` beside it. The repro becomes a test in tests/ once the bug is fixed.
 
+## What it covers, and what it found
+
+* **First set** (2026-11-29): integers of every width, `bool`, `f64`, tuples, arrays, `Vec`, `Option`, structs, an
+  enum, `String`; branches and loops; functions by value, `&` and `&mut`; closures and iterator chains; `dyn`. 2,000
+  seeds: one bug, a 64-bit value widened into a 128-bit &, | or ^ (tests/widen128.rs).
+* **Second set**: `Rc<RefCell<..>>` (aliases written through), `BTreeMap` (insert, remove, entry, retain, lookups),
+  `char`, slice and `Vec` methods (windows, chunks, sub-slices, swap, rotate, retain, insert, truncate), `String`
+  methods, a generic function and struct. 3,000 seeds: nothing.
+* **Third set**: format specs on every value printed (radixes, width, fill and alignment, sign, zero padding,
+  precision, exponents, `{:#?}`), more iterators (zip, scan, take_while, skip_while, flat_map, step_by, min_by_key),
+  closures with state, and a panic ending one program in ten (out of bounds, unwrap, panic! with a message, expect,
+  division by zero, a RefCell borrowed twice), its message and location compared. 3,000 seeds: one bug, `{:.N}` of
+  an f64 of 1e21 or more (tests/fmtbigfloat.rs); then 6,000 more: nothing.
+
 ## Growing it
 
-What the generator doesn't make, it can't find: unsafe code and raw pointers, `Rc`/`RefCell`, `HashMap`/`BTreeMap`,
-slices and their methods, string methods, generics and trait bounds, `char`, panics (a `should_panic` mode, comparing
-the message), and deeper nesting. Each is a few rules in gen.mjs; add them one at a time, with a run of a few thousand
-seeds after each.
+Not generated yet: unsafe code and raw pointers, `HashMap` (its iteration order is random natively), trait bounds
+beyond one generic function, deeper nesting, threads (which don't work in JS anyway, and fail loudly). Each is a few
+rules in gen.mjs; add them one at a time, with a run of a few thousand seeds after each.

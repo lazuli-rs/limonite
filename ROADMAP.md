@@ -22,10 +22,9 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
 * **Unwinding** (decided 2026-11-29: not supported): the survey's tests that need it are rewritten to run under abort
   where they test something (docs/TEST-CORPUS.md, survey/rewrites: 11 tests, 30 rewrites); the rest check state
   after a caught panic, or need threads.
-* **Fuzzing** (docs/FUZZ.md, fuzz/; built 2026-11-29): generated programs, native against JS. Its first 2,000 seeds
-  found one bug, now fixed (a 64-bit value widened into a 128-bit operation, tests/widen128.rs). Next: grow the
-  generator (unsafe and raw pointers, `Rc`/`RefCell`, maps, slices and string methods, generics, `char`, panics), a
-  few thousand seeds after each addition. Not run yet: the torture tests and gates 3 and 4 of docs/DESIGN.md.
+* **Fuzzing** (docs/FUZZ.md, fuzz/; built 2026-11-29): generated programs, native against JS. 14,000 seeds over three
+  sets of features found two bugs, both fixed (tests/widen128.rs, tests/fmtbigfloat.rs). Next: unsafe code and raw
+  pointers, more trait use, deeper nesting, a few thousand seeds after each addition. Not run yet: the torture tests and gates 3 and 4 of docs/DESIGN.md.
 
 ## The crate survey
 
