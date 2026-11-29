@@ -337,7 +337,19 @@ impl<'tcx> Cx<'tcx> {
         let n = a.variants().len();
         if n == 0 { return Void }
         let live: std::vec::Vec<std::vec::Vec<(FieldIdx, Ty<'tcx>)>> = a.variants().indices().map(|v| self.fields_live(t, v)).collect();
-        if live.iter().all(|f| f.is_empty()) { return if n == 1 { Void } else { EnumNum } }
+        if live.iter().all(|f| f.is_empty()) {
+            if n == 1 { return Void }
+            // (its discriminants are JS numbers, 32-bit: one wider, `#[repr(u64)]`'s 0xdead_beef_cafe or i128's 1 << 100,
+            // is refused where it is used rather than kept imprecisely)
+            for v in a.variants().indices() {
+                if let Some(d) = t.discriminant_for_variant(self.tcx, v) {
+                    let sz = self.layout(d.ty).size;
+                    let ok = if d.ty.is_signed() { (i32::MIN as i128..=i32::MAX as i128).contains(&sz.sign_extend(d.val)) } else { d.val <= u32::MAX as u128 };
+                    if !ok { return Unsupported(format!("enum {t} with a discriminant wider than 32 bits")) }
+                }
+            }
+            return EnumNum
+        }
         if n == 1 { return if live[0].len() == 1 { New(live[0][0].0, live[0][0].1) } else { Struct } }
         if n == 2 {
             let e = live.iter().position(|f| f.is_empty());
@@ -462,13 +474,19 @@ impl<'tcx> Cx<'tcx> {
             Num(32, false, _) => "Uint32Array", Num(32, true, false) => "Int32Array", Num(32, true, true) => "Float32Array", Num(64, ..) => "Float64Array",
             Big(64, true) => "BigInt64Array", Big(64, false) => "BigUint64Array",
             New(_, t) => self.storage(t),
-            EnumNum => match self.layout(t).size.bytes() { 1 => "Int8Array", 2 => "Int16Array", _ => "Int32Array" },
+            // (signed or not as its tag: `#[repr(u8)]`'s 255 is 255, a default enum's -1 is -1)
+            EnumNum => {
+                let signed = self.enum_signed(t);
+                match (self.layout(t).size.bytes(), signed) { (1, true) => "Int8Array", (1, false) => "Uint8Array", (2, true) => "Int16Array", (2, false) => "Uint16Array", (_, true) => "Int32Array", (_, false) => "Uint32Array" }
+            }
             _ => "Array",
         }
     }
     /// Has JS identity, looking through newtypes.
     pub fn ind(&self, t: Ty<'tcx>) -> bool { self.kind(self.peel(t)).indirect() }
     /// Resolve newtypes to what is actually stored.
+    /// Whether a fieldless enum's tag is signed (its discriminants, JS numbers, are then i32s, else u32s)
+    pub fn enum_signed(&self, t: Ty<'tcx>) -> bool { match self.layout(t).backend_repr { rustc_abi::BackendRepr::Scalar(sc) => !matches!(sc.primitive(), rustc_abi::Primitive::Int(_, false)), _ => true } }
     pub fn peel(&self, mut t: Ty<'tcx>) -> Ty<'tcx> { while let New(_, i) = self.kind(t) { t = i } t }
 }
 /// A property name that can follow `this.`: a capture of a tuple field is called `0`

@@ -166,6 +166,10 @@ export const $layout = (C, n, F) => ({ n,
   get: (k, o) => new C(...F.map(([, at, d]) => (typeof d === "number" ? k.u8.slice(o + at, o + at + d) : d === "ptr" ? $addr(k.dv.getUint32(o + at, true)) : d.get(k, o + at)))),
   set: (k, o, x) => { for (const [f, at, d] of F) { const v = x[f]; if (typeof d === "number") k.u8.set(v, o + at); else if (d === "ptr") k.dv.setUint32(o + at, $addrOf(v), true); else d.set(k, o + at, v); } },
 });
+// An array of plain structs as bytes, and bytes as `n` of them, through the struct's layout (cg.rs `transmute`;
+// an array of objects that are references is their addresses, `$bits`)
+export function $structsToBytes(a, L) { const k = new Block(new ArrayBuffer(a.length * L.n), null); for (let i = 0; i < a.length; i++) L.set(k, i * L.n, a[i]); return k.u8; }
+export function $bytesToStructs(u8, L, n) { const k = new Block(u8.slice().buffer, null); return Array.from({ length: n }, (_, i) => L.get(k, i * L.n)); }
 // A byte pointer to a struct. `ro` (from a *const cast) lets it hand out copies of its bytes as arrays.
 export function $bytesOf(p, L, ro) {
   if (p === null || p instanceof Addr || p instanceof Off || p instanceof Copied) return $pun(p);

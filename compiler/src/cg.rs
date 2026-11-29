@@ -984,10 +984,25 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             (Kind::Num(_, false, _), Kind::EnumNum) | (Kind::EnumNum, Kind::EnumNum) => match cx.layout(to).size.bytes() { 1 => wrap(e, &Kind::Num(8, true, false)), _ => e },
             (Kind::Num(..), Kind::EnumNum) => e,
             (Kind::EnumNum, Kind::Num(..)) => wrap(e, &t),
+            (Kind::EnumNum, Kind::Big(..)) => self.int_cast(e, &Kind::Num(32, cx.enum_signed(cx.peel(from)), false), &t)?,
+            (Kind::Big(..), Kind::EnumNum) => self.int_cast(e, &f, &Kind::Num(32, cx.enum_signed(cx.peel(to)), false))?,
             (Kind::Num(32, false, false), Kind::Raw(c)) => if e == num(0) { E::Null } else { let _ = c; call("$addr", vec![e]) },
             // (core's `ptr.addr()`, which `NonNull::new` uses to test for null: a made-up address answers too)
             (Kind::Raw(a) | Kind::Ref(a), Kind::Num(32, false, false)) => call("$addrOf", cx.addr_args(vec![e], *a)),
             (Kind::Raw(a) | Kind::Ref(a), Kind::Num(..) | Kind::Big(..)) => self.int_cast(call("$addrOf", cx.addr_args(vec![e], *a)), &Kind::Num(32, false, false), &t)?,
+            // an array of plain structs and an array of numbers meet in bytes, through the struct's layout (`$bits` would
+            // take the objects for references, and give their addresses)
+            (Kind::Arr(a, _), Kind::Arr(c, m)) if matches!(self.k(*a), Kind::Struct) && !matches!(self.k(*c), Kind::Struct) => {
+                let l = self.byte_layout(*a, 0).ok_or_else(|| format!("transmute {from} to {to}: {a} as bytes"))?;
+                let bytes = call("$structsToBytes", vec![e, l]);
+                let _ = m;
+                if matches!(self.k(*c), Kind::Bool) { call("$bools", vec![bytes]) } else if cx.storage(*c) == "Uint8Array" { bytes } else { call("$bits", vec![bytes, glob(cx.storage(*c))]) }
+            }
+            (Kind::Arr(a, _), Kind::Arr(c, m)) if matches!(self.k(*c), Kind::Struct) && !matches!(self.k(*a), Kind::Struct) => {
+                let l = self.byte_layout(*c, 0).ok_or_else(|| format!("transmute {from} to {to}: bytes as {c}"))?;
+                let bytes = if cx.storage(*a) == "Uint8Array" { e } else { call("$bits", vec![e, glob("Uint8Array")]) };
+                call("$bytesToStructs", vec![bytes, l, num(*m as u32)])
+            }
             (Kind::Arr(a, n), Kind::Arr(c, m)) => if n == m && cx.storage(*a) == cx.storage(*c) { e } else if matches!(self.k(*c), Kind::Bool) { call("$bools", vec![call("$bits", vec![e, glob("Uint8Array")])]) } else { call("$bits", vec![e, glob(cx.storage(*c))]) },
             (Kind::Arr(..), Kind::Big(128, sg)) => call("$u128of", vec![call("$bits", vec![e, glob("BigUint64Array")]), E::Bool(*sg)]),
             (Kind::Big(128, _), Kind::Arr(c, _)) => call("$bits", vec![call("$u128", vec![e]), glob(cx.storage(*c))]),
@@ -1004,6 +1019,8 @@ impl<'a, 'tcx> F<'a, 'tcx> {
 
     /// `$layout(Class, size, [[field, offset, kind]])` for a struct made of numbers, bools, pointers, byte arrays and such structs.
     fn byte_layout(&self, t: Ty<'tcx>, depth: u32) -> Option<E> {
+        // (a newtype is its field, as `k` sees it: core's `Unaligned<T>` in read_unaligned is a `T`)
+        let t = self.cx.peel(t);
         let cx = self.cx; let l = cx.layout(t);
         if depth > 4 || !matches!(self.k(t), Kind::Struct) || !cx.sized(t) { return None }
         let mut fs = vec![];
@@ -1011,7 +1028,7 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             if cx.void(ft) { continue }
             let (o, sz) = (l.fields.offset(i).bytes() as u32, cx.layout(ft).size.bytes() as u32);
             let k = match self.k(ft) {
-                Kind::Num(..) | Kind::Big(..) => glob(&format!("$D.{}", cx.storage(ft))),
+                Kind::Num(..) | Kind::Big(..) | Kind::EnumNum => glob(&format!("$D.{}", cx.storage(ft))),
                 Kind::Bool => glob("$D.bool"),
                 Kind::Raw(_) | Kind::Ref(_) if sz == 4 => E::Str("ptr".into()),
                 Kind::Arr(x, _) if matches!(self.k(x), Kind::Num(8, ..)) => num(sz),
@@ -1024,13 +1041,14 @@ impl<'a, 'tcx> F<'a, 'tcx> {
     }
     /// Reads a plain struct of numbers, pointers and byte arrays out of bytes.
     fn struct_from_bytes(&self, e: E, t: Ty<'tcx>) -> R<E> {
+        let t = self.cx.peel(t);
         let cx = self.cx; let l = cx.layout(t);
         let mut a = vec![];
         for (i, (_, ft)) in cx.fields(t, FIRST_VARIANT).into_iter().enumerate() {
             if cx.void(ft) { continue }
             let (o, sz) = (l.fields.offset(i).bytes() as u32, cx.layout(ft).size.bytes() as u32);
             a.push(match self.k(ft) {
-                Kind::Num(..) | Kind::Big(..) | Kind::Bool => call("$rdBytes", vec![e.clone(), num(o), glob(&format!("$D.{}", if self.k(ft) == Kind::Bool { "bool" } else { cx.storage(ft) }))]),
+                Kind::Num(..) | Kind::Big(..) | Kind::Bool | Kind::EnumNum => call("$rdBytes", vec![e.clone(), num(o), glob(&format!("$D.{}", if self.k(ft) == Kind::Bool { "bool" } else { cx.storage(ft) }))]),
                 Kind::Raw(_) | Kind::Ref(_) if sz == 4 => call("$addr", vec![call("$rdBytes", vec![e.clone(), num(o), glob("$D.Uint32Array")])]),
                 Kind::Arr(x, _) if cx.layout(x).size.bytes() == 1 => mcall(e.clone(), "slice", vec![num(o), num(o + sz)]),
                 k => return Err(format!("bytes as {t}: field {ft} ({k:?})")),
@@ -1039,6 +1057,7 @@ impl<'a, 'tcx> F<'a, 'tcx> {
         Ok(E::New(cx.class(t), a))
     }
     fn struct_to_bytes(&self, e: E, t: Ty<'tcx>) -> R<E> {
+        let t = self.cx.peel(t);
         let cx = self.cx; let l = cx.layout(t);
         let mut parts = vec![];
         for (i, (n, ft)) in cx.fields(t, FIRST_VARIANT).into_iter().enumerate() {
@@ -1046,7 +1065,7 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             let o = l.fields.offset(i).bytes() as u32;
             let v = mem(e.clone(), &n);
             parts.push(E::Arr(vec![num(o), match self.k(ft) {
-                Kind::Num(..) | Kind::Big(..) | Kind::Bool => E::Arr(vec![glob(&format!("$D.{}", if self.k(ft) == Kind::Bool { "bool" } else { cx.storage(ft) })), v]),
+                Kind::Num(..) | Kind::Big(..) | Kind::Bool | Kind::EnumNum => E::Arr(vec![glob(&format!("$D.{}", if self.k(ft) == Kind::Bool { "bool" } else { cx.storage(ft) })), v]),
                 Kind::Raw(a) | Kind::Ref(a) => E::Arr(vec![glob("$D.Uint32Array"), call("$addrOf", cx.addr_args(vec![v], a))]),
                 Kind::Arr(..) => E::Arr(vec![E::Null, v]),
                 k => return Err(format!("{t} as bytes: field {ft} ({k:?})")),
@@ -1163,7 +1182,8 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             Rvalue::ThreadLocalRef(d) => cx.static_ptr(*d)?,
             Rvalue::Discriminant(p) => {
                 let pl = self.place(p)?;
-                match cx.kind(pl.ty) {
+                let ety = pl.ty;
+                let d = match cx.kind(pl.ty) {
                     Kind::EnumNum => pl.e,
                     Kind::EnumOpt { some, .. } => E::Cond(b(bin("!==", pl.e, E::Null)), b(cx.discr(pl.ty, some)), b(cx.discr(pl.ty, VariantIdx::from_u32(1 - some.as_u32())))),
                     Kind::EnumErr { ok, .. } => E::Cond(b(is_err(pl.e)), b(cx.discr(pl.ty, VariantIdx::from_u32(1 - ok.as_u32()))), b(cx.discr(pl.ty, ok))),
@@ -1175,7 +1195,9 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                         let v = match &cx.layout(pl.ty).variants { rustc_abi::Variants::Single { index } => *index, _ => FIRST_VARIANT };
                         cx.discr(pl.ty, v)
                     } else { num(0) },
-                }
+                };
+                // (a discriminant is a 32-bit JS number; of a 64- or 128-bit type (`#[repr(u64)]`), a BigInt)
+                match cx.kind(dt) { k @ Kind::Big(..) => self.int_cast(d, &Kind::Num(32, dt.is_signed() || cx.enum_signed(ety) && matches!(cx.kind(ety), Kind::EnumNum), false), &k)?, _ => d }
             }
             Rvalue::Aggregate(k, ops) => {
                 let mut es = vec![]; let mut ts = vec![];
@@ -1221,7 +1243,9 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                 let e = self.op(o)?;
                 match k {
                     CastKind::IntToInt => {
-                        if let (Kind::EnumNum, _) = (&fk, 0) { wrap(e, &tk) } else { self.int_cast(e, &fk, &tk)? }
+                        // (an enum's discriminant is a 32-bit JS number, of its tag's sign: to a 64- or 128-bit integer, a BigInt)
+                        if let (Kind::EnumNum, Kind::Big(..)) = (&fk, &tk) { self.int_cast(e, &Kind::Num(32, cx.enum_signed(self.cx.peel(o.ty(&self.body.local_decls, cx.tcx))), false), &tk)? }
+                        else if let (Kind::EnumNum, _) = (&fk, 0) { wrap(e, &tk) } else { self.int_cast(e, &fk, &tk)? }
                     }
                     CastKind::FloatToInt => match tk {
                         Kind::Num(32, true, _) => call("$f2i32", vec![e]), Kind::Num(32, false, _) => call("$f2u32", vec![e]),
@@ -1689,6 +1713,8 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                         let n = et.ty_adt_def().unwrap().discriminants(self.cx.tcx).find(|(_, d)| size.truncate(d.val) == v).map(|x| x.0);
                         (match n { Some(vi) => self.cx.discr(et, vi), None => E::Num(v as f64) }, b.as_usize())
                     }).collect();
+                    // (a 64- or 128-bit discriminant is a BigInt, rvalue `Discriminant`; its values fit 32 bits, rep.rs)
+                    let e = if matches!(k, Kind::Big(..)) { call("Number", vec![e]) } else { e };
                     return Ok(T::Switch(e, cs, Some(other)));
                 }
                 let cs = targets.iter().map(|(v, b)| (match &k {

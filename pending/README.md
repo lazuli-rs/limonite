@@ -6,7 +6,7 @@
   when it does. Today: `addr_stored.rs`, the case docs/ADDRESSES.md leaves (references stored in memory), and the
   torture tests of docs/TORTURE.md that don't agree yet (below).
 * `pending/loud/*.rs`: programs the JS must stop on, with the error their first line names (`// loud: <text>`),
-  however they run natively: what a design leaves refused on purpose. None today (docs/REFERENCES.md's, through
+  however they run natively: what a design leaves refused on purpose. `enumwide.rs`: an enum with a discriminant wider than 32 bits. (docs/REFERENCES.md's, through
   function pointers and `dyn` methods, get their answers since docs/ADDRESSES.md step 5, and moved to `tests/`).
 
 ## The torture tests that don't agree yet (2026-11-29)
@@ -32,7 +32,8 @@ Each was written from its row of docs/TORTURE.md, Miri-clean on i686, and is unc
 * **Unions and transmutes.** `t08_unions`: a whole-array write to a union field emits invalid JS, a union with a
   struct member loses punning (**silent**), a u128 union fails, an f32 signaling NaN in a union is quieted.
   `t09_nullable_niches`, `t10_nested_options` (**silent**: `[Option<Option<Tri>>; 3]` as bytes), `t13_numeric_enums`
-  (**silent**: unsigned-repr enums in signed typed arrays; `#[repr(u64)]`/`i128` enums), `t11_option_slices`
+  (now refused, loudly, where it uses a `#[repr(u64)]` enum with a discriminant wider than 32 bits, `loud/enumwide.rs`;
+  what came before it agrees), `t11_option_slices`
   (`Option::as_slice`, `next_chunk` on `filter_map`): transmutes and byte reads refused or wrong.
 * **Formatting.** `t08`: an f64 tie printed with JS's rounding (`100.00003051757812`, natively `...813`).
 * **Rc of a slice.** `t19_rc_unsized`: `Rc::make_mut`/`Arc::make_mut` on `[T]` refused (`UniqueRcUninit::new`
@@ -42,4 +43,4 @@ Each was written from its row of docs/TORTURE.md, Miri-clean on i686, and is unc
   differ, neither of which std promises.
 
 Fixed by these tests: BTreeMap's mutable iterators (`t28`), `ptr::read` of an element (A6), one type with two
-instances of a generic trait sharing a vtable (`t21`), NaN constants' sign and payload (`t17`), `{}` of a `&mut` to a number printing `[object Object]` (`t04`).
+instances of a generic trait sharing a vtable (`t21`), NaN constants' sign and payload (`t17`), `{}` of a `&mut` to a number printing `[object Object]` (`t04`), unsigned-repr enums in signed arrays, 64- and 128-bit-repr enums' casts, arrays of structs as bytes, `read_unaligned` of a struct (`tests/enumrepr.rs`).
