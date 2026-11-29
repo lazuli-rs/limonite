@@ -1,10 +1,10 @@
 {
  "crate": "itertools",
  "version": "0.14.0",
- "limonite": "e8c7767",
+ "limonite": "df0566a",
  "date": "2026-11-29",
- "native": 409,
- "same": 408,
+ "native": 412,
+ "same": 411,
  "hostOnly": 0,
  "differences": [
   {
@@ -13,5 +13,11 @@
    "js": "FAILED",
    "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
   }
- ]
+ ],
+ "rewrites": {
+  "run": [
+   "zip_eq_panics"
+  ],
+  "stale": []
+ }
 }

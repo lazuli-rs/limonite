@@ -1,10 +1,10 @@
 {
  "crate": "indexmap",
  "version": "2.14.2",
- "limonite": "e4f1f00",
+ "limonite": "df0566a",
  "date": "2026-11-29",
- "native": 183,
- "same": 180,
+ "native": 192,
+ "same": 189,
  "hostOnly": 0,
  "differences": [
   {
@@ -25,5 +25,13 @@
    "js": "FAILED",
    "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
   }
- ]
+ ],
+ "rewrites": {
+  "run": [
+   "replace_index",
+   "vacant_replace_index",
+   "drain_bounds"
+  ],
+  "stale": []
+ }
 }

@@ -1,0 +1,12 @@
+# Rewrites of rand-0.9.5's tests that need unwinding, to run under panic=abort (docs/TEST-CORPUS.md). Derived from
+# the crate's own tests (its license files are beside this); `hash` is of the upstream test function's source
+# (survey/suites.mjs upstreamHash): when it changes, the rewrite is stale. `kind` as in docs/TEST-CORPUS.md; "gate"
+# for a test that only a cfg(panic = "unwind") keeps out.
+
+[[rewrite]]
+test = "distr::uniform::float::tests::test_float_assertions"
+file = "src/distr/uniform_float.rs"
+fn = "test_float_assertions"
+hash = "27a31be4c6c2b532"
+kind = "gate"
+rewrite = "float_assertions.rs"

@@ -1,0 +1,12 @@
+# Rewrites of bytes-1.12.2's tests that need unwinding, to run under panic=abort (docs/TEST-CORPUS.md). Derived from
+# the crate's own tests (its license files are beside this); `hash` is of the upstream test function's source
+# (survey/suites.mjs upstreamHash): when it changes, the rewrite is stale. `kind` as in docs/TEST-CORPUS.md; "gate"
+# for a test that only a cfg(panic = "unwind") keeps out.
+
+[[rewrite]]
+test = "split_off_to_at_gt_len"
+file = "tests/test_bytes.rs"
+fn = "split_off_to_at_gt_len"
+hash = "8541a50539adc0fc"
+kind = 2
+rewrite = "split_off_to_at_gt_len.rs"

@@ -1,0 +1,28 @@
+# Rewrites of indexmap-2.14.2's tests that need unwinding, to run under panic=abort (docs/TEST-CORPUS.md). Derived from
+# the crate's own tests (its license files are beside this); `hash` is of the upstream test function's source
+# (survey/suites.mjs upstreamHash): when it changes, the rewrite is stale. `kind` as in docs/TEST-CORPUS.md; "gate"
+# for a test that only a cfg(panic = "unwind") keeps out.
+
+[[rewrite]]
+test = "replace_index"
+file = "tests/quick.rs"
+fn = "replace_index"
+hash = "d805dfbe8337f24c"
+kind = 2
+rewrite = "replace_index.rs"
+
+[[rewrite]]
+test = "vacant_replace_index"
+file = "tests/quick.rs"
+fn = "vacant_replace_index"
+hash = "264149ceaa032b61"
+kind = 2
+rewrite = "vacant_replace_index.rs"
+
+[[rewrite]]
+test = "drain_bounds"
+file = "tests/quick.rs"
+fn = "drain_bounds"
+hash = "c434a1b5843fdedd"
+kind = 2
+rewrite = "drain_bounds.rs"

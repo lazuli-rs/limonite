@@ -19,8 +19,9 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
   an export or import) still gets the object's own address, silently. Not seen in the survey; a per-type pointer form
   would fix it.
 
-* **Unwinding.** `catch_unwind` (48 survey tests) needs `panic = unwind`. Decide between rewriting those tests to run
-  under abort (docs/TEST-CORPUS.md) and supporting unwinding.
+* **Unwinding** (decided 2026-11-29: not supported): the survey's tests that need it are rewritten to run under abort
+  where they test something (docs/TEST-CORPUS.md, survey/rewrites: 11 tests, 30 rewrites); the rest check state
+  after a caught panic, or need threads.
 * **Text before a formatting error:** when a `Display` returns `Err`, `write!` returns the Err, but the text written
   before it isn't kept (natively, a `String` has it; `println!` has printed it). The Arguments are formatted as one
   JS template, which a failure abandons with nothing to say how far it got; keeping the text would cost either code

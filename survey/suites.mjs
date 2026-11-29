@@ -24,6 +24,7 @@
 //   twice the time; one that still times out with tests not run is surveyed again alone at the end, and its output
 //   line says so, so that a loaded machine doesn't show up as a regression.
 import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -137,6 +138,36 @@ if (fromLogs) {
   });
   // (cargo's own jobs shared between the crates running at once)
   const cargoJobs = String(Math.max(2, Math.floor(os.availableParallelism() / jobs)));
+  // a crate's rewrites (survey/rewrites/<crate>-<version>/manifest.toml): each entry's upstream test function is
+  // found in the work copy and hashed; a rewrite whose upstream test changed (or for another version) is stale,
+  // reported and not run. The others go in the work copy as tests/limonite_rewrites.rs, a module per upstream test.
+  const rewrites = new Map();
+  function rewritesOf(name, v, dir) {
+    const key = `${name}-${v}`;
+    if (rewrites.has(key)) return rewrites.get(key);
+    const out = { run: [], stale: [] };
+    const base = path.join(here, "rewrites");
+    const others = fs.existsSync(base) ? fs.readdirSync(base).filter((d) => d.startsWith(name + "-") && /^\d/.test(d.slice(name.length + 1)) && d !== key) : [];
+    for (const d of others) out.stale.push(`all of ${d} (the survey has ${name} ${v})`);
+    const rdir = path.join(base, key), manifest = path.join(rdir, "manifest.toml");
+    fs.rmSync(path.join(dir, "tests/limonite_rewrites"), { recursive: true, force: true });
+    fs.rmSync(path.join(dir, "tests/limonite_rewrites.rs"), { force: true });
+    if (fs.existsSync(manifest)) {
+      const mods = [];
+      for (const e of parseTables(fs.readFileSync(manifest, "utf8"), "rewrite", manifest)) {
+        const got = upstreamHash(path.join(dir, e.file), e.fn);
+        if (got !== e.hash) { out.stale.push(`${e.test} (${got === null ? "not found" : "changed"} in ${e.file})`); continue }
+        out.run.push(e.test);
+        const m = path.basename(e.rewrite, ".rs");
+        fs.mkdirSync(path.join(dir, "tests/limonite_rewrites"), { recursive: true });
+        fs.copyFileSync(path.join(rdir, e.rewrite), path.join(dir, "tests/limonite_rewrites", e.rewrite));
+        mods.push(m);
+      }
+      if (mods.length) fs.writeFileSync(path.join(dir, "tests/limonite_rewrites.rs"), "// The survey's rewrites of this crate's tests that need unwinding (survey/rewrites, docs/TEST-CORPUS.md)\n" + mods.map((m) => `#[path = "limonite_rewrites/${m}.rs"]\nmod ${m};\n`).join(""));
+    }
+    rewrites.set(key, out);
+    return out;
+  }
   // a crate whose JS run timed out while others ran beside it (a test binary past its limit, or the whole run), which
   // says more about the load than the crate: surveyed again alone once the others are done
   const retry = [];
@@ -159,6 +190,11 @@ if (fromLogs) {
         u = /^\[dev-dependencies\./m.test(u) ? u.replace(/^\[dev-dependencies\./m, entry + "\n[dev-dependencies.") : u + "\n" + entry;
       }
       if (selfPatch.includes(name) && !u.includes("[patch.crates-io]")) u += `\n[patch.crates-io]\n${name} = { path = "." }\n`;
+      // the corpus's rewrites of its tests that need unwinding (survey/rewrites, docs/TEST-CORPUS.md): one test target
+      // (made again on every run: a rewrite may have gone stale since)
+      const target = `\n[[test]]\nname = "limonite_rewrites"\npath = "tests/limonite_rewrites.rs"\n`;
+      u = u.replace(target, "");
+      if (rewritesOf(name, v, dir).run.length) u += target;
       if (!/^\[workspace\]/m.test(u)) u += "\n[workspace]\n";
       if (u !== t) fs.writeFileSync(toml, u);
     }
@@ -186,6 +222,8 @@ if (fromLogs) {
     const jsText = js ? js.stdout + js.stderr : null;
     const timedOut = js?.error?.code === "ETIMEDOUT" || js?.timedOut === true;
     const result = compare(name, v, nativeText, jsText, timedOut);
+    const rw = rewritesOf(name, v, dir);
+    if (rw.run.length || rw.stale.length) result.rewrites = { run: rw.run, stale: rw.stale };
     const notRun = result.differences.filter((d) => d.js === "not run").length;
     // timed out: the whole run, or a test binary (limonite test's message), with tests left not run
     if (shared && (timedOut || /did not finish in \d+ s/.test(jsText ?? "")) && (notRun > 0 || result.problem)) {
@@ -236,12 +274,42 @@ if (unexplained.length) {
   md += "\n## Unexplained differences\n\nEach is a Limonite bug, a difference to explain in expected.toml, or a problem of the test setup.\n\n| Crate | Test | Native | JS | Why |\n|---|---|---|---|---|\n";
   for (const d of unexplained) md += `| ${d.crate} | \`${d.test}\` | ${d.native} | ${d.js} | ${(d.why ?? "").replace(/\|/g, "\\|")} |\n`;
 }
+// the corpus of rewrites (docs/TEST-CORPUS.md): what ran, and what is stale (its upstream test changed)
+const rw = results.filter((r) => r.rewrites);
+if (rw.length) {
+  md += "\n## Rewrites of tests that need unwinding\n\nsurvey/rewrites (docs/TEST-CORPUS.md): upstream tests rewritten to run under panic=abort, compared like the others (their tests are `limonite_rewrites`'s).\n\n| Crate | Rewritten | Stale |\n|---|---|---|\n";
+  for (const r of rw) md += `| ${r.crate} | ${r.rewrites.run.join(", ") || "-"} | ${r.rewrites.stale.join(", ") || "-"} |\n`;
+}
 if (stale.length) md += "\n## Stale entries in expected.toml\n\nThey match no difference now (fixed, or the test renamed): remove them.\n\n" + stale.map((e) => `* ${e.crate}: ${e.tests.join(", ")} (${e.category})`).join("\n") + "\n";
 fs.writeFileSync(path.join(here, "REPORT.md"), md);
 console.log(`\n${totalSame} of ${total} tests (${pct(totalSame, total)}) the same as native over ${results.length} crates; ${diffs} differ: ${explained} explained, ${unexplained.length} unexplained; ${stale.length} stale entries (survey/REPORT.md)`);
 if (strict && (unexplained.length || stale.length)) process.exit(1);
 
 /** The [[difference]] entries of expected.toml: a small TOML subset (strings, arrays of strings, comments) */
+// The source of the first `fn <name>` in a file, from `fn` to its closing brace, hashed (sha256, 16 hex digits); null
+// when there is none. A rewrite records it: when the upstream test changes, the rewrite is stale.
+function upstreamHash(file, fn) {
+  if (!fs.existsSync(file)) return null;
+  const t = fs.readFileSync(file, "utf8"), m = new RegExp(`\\bfn\\s+${fn}\\s*[<(]`).exec(t);
+  if (!m) return null;
+  let i = t.indexOf("{", m.index), depth = 0;
+  for (; i < t.length; i++) { if (t[i] === "{") depth++; else if (t[i] === "}" && --depth === 0) break }
+  return crypto.createHash("sha256").update(t.slice(m.index, i + 1)).digest("hex").slice(0, 16);
+}
+// TOML tables `[[header]]` of `key = value` lines (values as JSON: strings, numbers, arrays)
+function parseTables(text, header, file) {
+  const out = [];
+  let cur = null;
+  for (const [i, raw] of text.split("\n").entries()) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    if (line === `[[${header}]]`) { cur = {}; out.push(cur); continue }
+    const m = line.match(/^(\w+)\s*=\s*(.*)$/);
+    if (!m || !cur) throw new Error(`${file}:${i + 1}: not understood: ${line}`);
+    cur[m[1]] = JSON.parse(m[2].replace(/\s+#[^"]*$/, ""));
+  }
+  return out;
+}
 function parseEntries(text) {
   const out = [];
   let cur = null;

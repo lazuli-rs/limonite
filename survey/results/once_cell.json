@@ -1,10 +1,10 @@
 {
  "crate": "once_cell",
  "version": "1.21.4",
- "limonite": "e4f1f00",
+ "limonite": "df0566a",
  "date": "2026-11-29",
- "native": 75,
- "same": 52,
+ "native": 81,
+ "same": 58,
  "hostOnly": 0,
  "differences": [
   {
@@ -144,5 +144,14 @@
    "js": "FAILED",
    "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
   }
- ]
+ ],
+ "rewrites": {
+  "run": [
+   "sync_lazy::lazy_poisoning",
+   "unsync_lazy::lazy_poisoning",
+   "sync_once_cell::get_or_try_init",
+   "unsync_once_cell::get_or_try_init"
+  ],
+  "stale": []
+ }
 }

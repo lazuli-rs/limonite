@@ -1,6 +1,7 @@
-# Tests that need unwinding: a corpus of rewrites (idea, not started)
+# Tests that need unwinding: a corpus of rewrites
 
-Status: agreed direction, not built yet (2026-11-26). Comes after the remaining bug fixes.
+Status: built 2026-11-29 (survey/rewrites, survey/suites.mjs `rewritesOf`). Decided with the user: the backend does
+not support `panic = "unwind"`; tests that need it are rewritten where that tests something.
 
 ## Why
 
@@ -62,8 +63,25 @@ The survey runs the rewrites both natively and in JS, and compares them like any
 * **Licensing**: rewrites are derived from the crates' tests, almost all MIT OR Apache-2.0. Each crate directory keeps
   the crate's license files and a note naming the upstream file the rewrites come from.
 
-## First steps
+## What there is (2026-11-29)
 
-1. Classify the current ~40 tests into the three kinds, to size the corpus.
-2. Add the manifest format and the hash check to [survey/suites.mjs](survey/suites.mjs).
-3. Write the mechanical rewriter, then the hand-written rewrites.
+The survey's 47 unwinding tests, classified by reading each one:
+
+* **Kind 1** (4 tests: itertools `zip_eq_panics`, num-bigint `test_scalar_div_rem_zero` in two files, once_cell's
+  two `lazy_poisoning`) and **kind 2** (6: indexmap `replace_index`, `vacant_replace_index`, `drain_bounds`, once_cell's
+  two `get_or_try_init`, bytes `split_off_to_at_gt_len`): all rewritten, 29 tests. indexmap's matter most: each was a
+  quickcheck property that stopped at its first out-of-range input, so its in-range checks never ran under abort.
+* **A gate only** (rand `test_float_assertions`: `cfg(panic = "unwind")`, though it catches nothing): rewritten
+  through rand's public API, 1 test.
+* **Kind 3** (16: arrayvec, bytes' `owned_safe_drop_on_as_ref_panic`, futures' four, hashbrown's
+  `hashmap_reserve_survives_panicking_build_hasher`, once_cell's `poison_bad`, ordered-float, slab, smallvec's six):
+  not rewritten, as above.
+* **Threads** (19: hashbrown's three `catch_panic_clone_from`, sixteen of once_cell's): they need threads, which
+  can't work in JS, whatever happens to unwinding. Not rewritten.
+* One was listed by mistake: hashbrown's `test_tiny_allocation_gets_rounded_to_page_size` needs libc's mmap, not
+  unwinding (now "platform" in survey/expected.toml).
+
+The upstream tests stay in survey/expected.toml (they still differ); their rewrites run beside them as the crate's
+`limonite_rewrites` test target and are compared like any other test (REPORT.md lists them, and any that are stale).
+All 30 agree with native, and pass. The mechanical rewriter isn't written: eleven rewrites by hand were less work
+than the script, and a new upstream test that needs one shows up as an unexplained difference.

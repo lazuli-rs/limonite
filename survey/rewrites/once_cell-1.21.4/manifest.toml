@@ -1,0 +1,36 @@
+# Rewrites of once_cell-1.21.4's tests that need unwinding, to run under panic=abort (docs/TEST-CORPUS.md). Derived from
+# the crate's own tests (its license files are beside this); `hash` is of the upstream test function's source
+# (survey/suites.mjs upstreamHash): when it changes, the rewrite is stale. `kind` as in docs/TEST-CORPUS.md; "gate"
+# for a test that only a cfg(panic = "unwind") keeps out.
+
+[[rewrite]]
+test = "sync_lazy::lazy_poisoning"
+file = "tests/it/sync_lazy.rs"
+fn = "lazy_poisoning"
+hash = "d4297cc657ac0dad"
+kind = 1
+rewrite = "sync_lazy_poisoning.rs"
+
+[[rewrite]]
+test = "unsync_lazy::lazy_poisoning"
+file = "tests/it/unsync_lazy.rs"
+fn = "lazy_poisoning"
+hash = "d4297cc657ac0dad"
+kind = 1
+rewrite = "unsync_lazy_poisoning.rs"
+
+[[rewrite]]
+test = "sync_once_cell::get_or_try_init"
+file = "tests/it/sync_once_cell.rs"
+fn = "get_or_try_init"
+hash = "fc5ea828b6f534c0"
+kind = 2
+rewrite = "sync_once_cell_get_or_try_init.rs"
+
+[[rewrite]]
+test = "unsync_once_cell::get_or_try_init"
+file = "tests/it/unsync_once_cell.rs"
+fn = "get_or_try_init"
+hash = "fc5ea828b6f534c0"
+kind = 2
+rewrite = "unsync_once_cell_get_or_try_init.rs"

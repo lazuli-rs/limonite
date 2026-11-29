@@ -1,10 +1,10 @@
 {
  "crate": "bytes",
  "version": "1.12.2",
- "limonite": "e4f1f00",
+ "limonite": "df0566a",
  "date": "2026-11-29",
- "native": 1079,
- "same": 1075,
+ "native": 1082,
+ "same": 1078,
  "hostOnly": 0,
  "differences": [
   {
@@ -28,5 +28,11 @@
    "native": "ok",
    "js": "not run"
   }
- ]
+ ],
+ "rewrites": {
+  "run": [
+   "split_off_to_at_gt_len"
+  ],
+  "stale": []
+ }
 }

@@ -1,10 +1,10 @@
 {
  "crate": "rand",
  "version": "0.9.5",
- "limonite": "e8c7767",
+ "limonite": "df0566a",
  "date": "2026-11-29",
- "native": 91,
- "same": 88,
+ "native": 92,
+ "same": 89,
  "hostOnly": 0,
  "differences": [
   {
@@ -22,5 +22,11 @@
    "native": "ok",
    "js": "not run"
   }
- ]
+ ],
+ "rewrites": {
+  "run": [
+   "distr::uniform::float::tests::test_float_assertions"
+  ],
+  "stale": []
+ }
 }
