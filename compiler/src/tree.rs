@@ -18,20 +18,7 @@ pub fn structure(f: &Func) -> Result<Vec<S>, String> {
     let mut num = vec![usize::MAX; n];
     for (i, x) in rpo.iter().enumerate() { num[*x] = i }
     let p = preds(f);
-    let mut idom = vec![usize::MAX; n];
-    idom[0] = 0;
-    loop {
-        let mut ch = false;
-        for &x in rpo.iter().skip(1) {
-            let mut d = usize::MAX;
-            for &q in &p[x] {
-                if idom[q] == usize::MAX { continue }
-                d = if d == usize::MAX { q } else { let (mut a, mut c) = (q, d); while a != c { while num[a] > num[c] { a = idom[a] } while num[c] > num[a] { c = idom[c] } } a };
-            }
-            if idom[x] != d { idom[x] = d; ch = true }
-        }
-        if !ch { break }
-    }
+    let idom = idoms(&rpo, &num, &p);
     let dom = |a: usize, mut x: usize| loop { if x == a { return true } if x == 0 { return false } x = idom[x] };
     let (mut merge, mut header, mut kids) = (vec![false; n], vec![false; n], vec![vec![]; n]);
     for &x in &rpo {

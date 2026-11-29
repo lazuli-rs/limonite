@@ -729,6 +729,60 @@ fn sink(f: &mut Func) -> bool {
     }
     ch
 }
+/// Immediate dominators (Cooper, Harvey and Kennedy), given the reverse postorder, each block's place in it, and the
+/// predecessors; usize::MAX for a block that cannot be reached.
+pub fn idoms(order: &[usize], num: &[usize], p: &[Vec<usize>]) -> Vec<usize> {
+    let mut idom = vec![usize::MAX; num.len()];
+    idom[0] = 0;
+    loop {
+        let mut ch = false;
+        for &x in order.iter().skip(1) {
+            let mut d = usize::MAX;
+            for &q in &p[x] {
+                if idom[q] == usize::MAX { continue }
+                d = if d == usize::MAX { q } else { let (mut a, mut c) = (q, d); while a != c { while num[a] > num[c] { a = idom[a] } while num[c] > num[a] { c = idom[c] } } a };
+            }
+            if idom[x] != d { idom[x] = d; ch = true }
+        }
+        if !ch { return idom }
+    }
+}
+/// `if (a) { s; if (b) { x = v; break L } } x = null`: a constant that a variable gets on the way out of tests at
+/// different depths, where every other way sets it before reading it, is given where the tests start
+/// (`x = null; if (a) { s; if (b) x = v }`), and nothing is left to skip.
+fn hoist_default(f: &mut Func) -> bool {
+    let p = preds(f);
+    let order = rpo(f);
+    let mut num = vec![usize::MAX; f.blocks.len()];
+    for (i, x) in order.iter().enumerate() { num[*x] = i }
+    let idom = idoms(&order, &num, &p);
+    let live = liveness(f);
+    let mut done: Vec<V> = vec![];
+    let mut ch = false;
+    for &d in &order {
+        if d == 0 || p[d].len() < 2 || !matches!(f.blocks[d].t, T::Goto(_)) { continue }
+        let (x, e) = match f.blocks[d].s.as_slice() { [S::Assign(E::Var(x), e)] if e.is_lit() || matches!(e, E::Arr(a) if a.is_empty()) => (*x, e.clone()), _ => continue };
+        let a = idom[d];
+        if f.vars[x].cell || done.contains(&x) || a == d || !p[d].iter().any(|&q| q != a && matches!(f.blocks[q].t, T::If(..) | T::Switch(..))) { continue }
+        // dead where `a` ends (its test does not read it)
+        if f.blocks[a].t.expr().is_some_and(|c| c.count(x) > 0) || f.blocks[a].t.succ().iter().any(|&s| live.has(s, x)) { continue }
+        // nothing on the way from `a` to `d` sets it
+        let (mut seen, mut st, mut ok) = (vec![a, d], p[d].clone(), true);
+        while let Some(b) = st.pop() {
+            if seen.contains(&b) { continue }
+            seen.push(b);
+            if seen.len() > 64 || f.blocks[b].s.iter().any(|s| matches!(s, S::Assign(E::Var(y), _) if *y == x)) { ok = false; break }
+            st.extend(p[b].iter().copied());
+        }
+        // nor a closure
+        if !ok || f.blocks.iter().any(|bl| bl.s.iter().any(|s| sexprs(s).iter().any(|e| e.has_arrow() && e.count(x) > 0))) { continue }
+        f.blocks[d].s.clear();
+        f.blocks[a].s.push(S::Assign(E::Var(x), e));
+        done.push(x);
+        ch = true;
+    }
+    ch
+}
 pub fn size(e: &E) -> usize { 1 + e.kids().iter().map(|k| size(k)).sum::<usize>() }
 
 /// Live-in variables per block, as bitsets (64 variables a word).
@@ -1656,6 +1710,8 @@ pub fn optimize(f: &mut Func) {
         if !ch && !labels() {
             if !skip("sink") { ch |= sink(f) }
             if !skip("shortcircuit") { ch |= shortcircuit(f) }
+            // after diamonds has had the tests these join
+            if !ch && !skip("hoist_default") { ch |= hoist_default(f) }
         }
         // drop checks that can never fire, and repeated identical checks
         for bl in f.blocks.iter_mut() {
