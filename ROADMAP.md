@@ -44,9 +44,11 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
   anything named `structurizer`: LGPL), panic sites (58, 7.5 KB), port's JS handles as values the backend can trust to
   be non-null objects (then `Option<Array|Map|..>` and Lazuli's `Disposal` become plain values too: a change to port's
   types, so Lazuli's), rt.js, capture-free closures.
-* **TypeIds that compare with `===`:** every TypeId is an array of address objects compared word by word (`$tidEq`), and
-  port's `value_to_js` compares a value's with up to 15. Most of what's left of Lazuli's store-write cost (found by its
-  Solid timing test) is that and garbage collection.
+* **TypeIds that compare with `===`:** every TypeId is an array of four address objects compared word by word
+  (`$tidEq`), and port's `value_to_js` compares a value's with up to 15. Sharing one array per type made Lazuli's
+  store writes about 15% faster, but it isn't safe: `mem::swap` and writes through a `&mut TypeId` change a TypeId's
+  array in place (`tests/typeids.rs`). It needs to know which TypeIds are ever written through a pointer, the same
+  analysis as the address-of-a-reference item above.
 * **Slow spots:** `u128` (BigInt: ppv-lite86), num-bigint, ryu; a size regression of about 900 bytes per program from
   `Vec::retain` through `$copy`; the `words` benchmark (91 ms → 128 ms).
 

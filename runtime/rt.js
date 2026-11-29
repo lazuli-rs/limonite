@@ -629,13 +629,17 @@ export function $rotate(s, mid, loc) {
   for (let i = 0; i < tail.length; i++) s.b[s.o + i] = tail[i];
   for (let i = 0; i < head.length; i++) s.b[s.o + tail.length + i] = head[i];
 }
-export const $cloneArr = (a) => (ArrayBuffer.isView(a) ? a.slice() : a.map((x) => (x === null || typeof x !== "object" ? x : x.$clone ? x.$clone() : $cloneArr(x))));
+// (an element that is an array is copied in turn; any other object without `$clone` is a value copied as it is: an
+// address word of a TypeId, a pointer)
+export const $cloneArr = (a) => (ArrayBuffer.isView(a) ? a.slice() : a.map((x) => (x === null || typeof x !== "object" ? x : x.$clone ? x.$clone() : Array.isArray(x) || ArrayBuffer.isView(x) ? $cloneArr(x) : x)));
 export const $repeat = (x, n) => Array.from({ length: n }, () => (x === undefined || x === null || typeof x !== "object" ? x : x.$clone ? x.$clone() : $cloneArr(x)));
 export const $arr = (p) => (Array.isArray(p) || ArrayBuffer.isView(p) || p instanceof Alias1 ? p : p.$v);
 export function $setArr(a, s) {
   if (a instanceof BlkArr || a instanceof PunPtr) { a.$v = s; return; }
   // an array written into a slot that holds none yet (a vector's spare capacity): the slot gets a copy
   if (a instanceof Elem && !ArrayBuffer.isView(a.b) && (a.b[a.o] === undefined || a.b[a.o] === null)) { a.b[a.o] = s.slice(); return; }
+  // (the same in raw memory holding objects, a hash table's slot: one never written has nothing to copy into)
+  if (a instanceof BlkPtr && a.d === $D.obj && !a.k.vals?.has(a.o)) { a.$v = $cloneArr(s); return; }
   a = $arr(a); for (let i = 0; i < a.length; i++) a[i] = s[i];
 }
 // the bits of an array read as another number type. Bools are kept as true/false in a plain array; their bytes are 0 and 1.

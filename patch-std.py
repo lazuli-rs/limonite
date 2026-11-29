@@ -282,3 +282,29 @@ s = sub1(s, """            match (self.inner)(Some(&mut init)).as_ref() {
             }""", """            // limonite: never null here (no threads: never destroyed)
             &*(self.inner)(Some(&mut init))""")
 wr(p, s)
+# ---- TypeId's hash: the upper 64 bits of its u128 (as `Debug` builds it from the words' addresses), not a u64 read
+# through a pointer cast of its words, which are address objects in JS with no bytes to read. The same value on
+# little-endian wasm32.
+p = "core/src/any.rs"; s = rd(p)
+old = "unsafe { crate::ptr::read_unaligned(self.data.as_ptr().cast::<u64>().offset(1)) };"
+assert old in s, "TypeId hash"
+s = s.replace(old, "(self.as_u128() >> 64) as u64; // limonite: from the words' addresses", 1)
+# and `as_u128` itself from the words' addresses with shifts (the bytes of an address, `to_ne_bytes`, are a transmute
+# of a pointer into an array, which an address object can't give); the same value on little-endian wasm32
+old = """        let mut bytes = [0; 16];
+
+        // This is a provenance-stripping memcpy.
+        for (i, chunk) in self.data.iter().copied().enumerate() {
+            let chunk = chunk.addr().to_ne_bytes();
+            let start = i * chunk.len();
+            bytes[start..(start + chunk.len())].copy_from_slice(&chunk);
+        }
+        u128::from_ne_bytes(bytes)"""
+assert old in s, "TypeId as_u128"
+s = s.replace(old, """        // limonite: each word's address, least significant word first (as from_ne_bytes reads them on little-endian)
+        let mut r = 0u128;
+        for (i, chunk) in self.data.iter().copied().enumerate() {
+            r |= (chunk.addr() as u128) << (i as u32 * usize::BITS);
+        }
+        r""", 1)
+wr(p, s)
