@@ -1,6 +1,6 @@
 [package]
 name = "limonite-wasm"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 description = "#[wasm]: a function of an ordinary crate that runs as WebAssembly on the web (limonite), and as itself natively"
 license = "MIT OR Apache-2.0"
@@ -10,11 +10,11 @@ keywords = ["javascript", "wasm", "webassembly"]
 categories = ["web-programming", "wasm"]
 
 [dependencies]
-limonite-wasm-macro = { path = "macro", version = "=0.1.2" }
+limonite-wasm-macro = { path = "macro", version = "=0.1.3" }
 
 # the JS build waits for the module with port's Promise (limonite_wasm: the wasm build, which needs nothing)
 [target.'cfg(all(limonite, not(limonite_wasm)))'.dependencies]
-limonite-port = { path = "../../port", version = "0.1.2" }
+limonite-port = { path = "../../port", version = "0.1.3" }
 
 [lints.rust]
 unexpected_cfgs = { level = "allow", check-cfg = ["cfg(limonite)", "cfg(limonite_wasm)"] }
