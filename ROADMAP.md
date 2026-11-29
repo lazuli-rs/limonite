@@ -16,9 +16,10 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
 
 * **`Box<String>::clone()`** compiles to `undefined.$v = $owned(..)` and throws (`Box::new(String::from("hi")).clone()`).
 
-* **The address of a reference to a plain value** that arrived as an argument or return value (4 survey tests: slab,
-  once_cell): such references are the value itself, and taking their address is refused. Fixing it means giving only
-  the references whose address is taken a pointer form, across calls. Deferred as the riskiest change left.
+* **The address of a reference to a plain value** that arrived as an argument or return value (3 survey tests: slab's
+  `key_of`, once_cell's `OnceRef`): such references are the value itself, and taking their address is refused.
+  docs/REFERENCES.md is the design: pointer form only for the references whose address is needed, decided for the
+  whole program from the discover pass, across calls. Next after 0.1.2.
 * **Unwinding.** `catch_unwind` (48 survey tests) needs `panic = unwind`. Decide between rewriting those tests to run
   under abort (docs/TEST-CORPUS.md) and supporting unwinding.
 * **Text before a formatting error:** when a `Display` returns `Err`, `write!` returns the Err, but the text written

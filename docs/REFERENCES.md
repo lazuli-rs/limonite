@@ -1,0 +1,137 @@
+# References to plain values whose address is needed
+
+Status: design, 2026-11-28. Nothing here is built yet. ROADMAP.md lists it under Correctness, as "the address of a
+reference to a plain value".
+
+## The problem
+
+A reference to a plain value is the value itself in the JS output. "Plain" means a number, a `bool`, an `Option` of
+one, a field-less enum, or a newtype or other one-field struct kept as its field. rep.rs's `RefVal` kind covers it:
+`&T` where `T` is immutable (`Freeze`), not an object, and not a slot. It is cheap, it covers almost every `&u32` in
+real code, and it is why `fn f(x: &u32)` compiles to `function f(x)` taking a number.
+
+What it can't do is give that reference an address. Rust code sometimes turns a reference into a raw pointer and then
+compares it, subtracts from it or stores it. Today:
+
+* within one function, a reference made by `&place` and later cast to a raw pointer gets a side variable holding a
+  real pointer to the place (cg.rs `addr_of`, decided per function at the end of `function`);
+* in every other case the address is a `Copied`: a fresh cell holding a copy of the value. It still reads right, but
+  it is not the place's address, so the runtime refuses to compare it with another pointer or turn it into a number
+  (rt.js: "comparing the addresses of references to plain values is not supported", "taking the address of a
+  reference to a plain value is not supported"). Loud, never silently wrong.
+
+The cases that reach `Copied` are references that crossed a function boundary before their address was needed. The
+3 surveyed tests that hit it:
+
+* **slab** (`key_of_tagged`, `key_of_layout_optimizable`): `slab.key_of(&slab[0])`. `Index::index`
+  returns `&T` into the slab's storage, which the test passes to `key_of`, which computes
+  `present_element as *const T as usize - self.entries.as_ptr() as usize`. The reference came back from one call and
+  went into another before its address was taken. (Its third, `key_of_zst`, listed with them, is about zero-sized
+  values, whose addresses are deliberately not distinct (`ZstAddr`, PROTOTYPE.md): it stays as it is.)
+* **once_cell** (`race::once_ref_set`): `OnceRef::set(&self, value: &'a T)` stores `value as *const T` in an
+  `AtomicPtr` and compares it later. The reference arrived as an argument.
+
+## What we want
+
+* Those cases work: a reference to a plain value keeps an address wherever the program takes one.
+* Every other reference stays the value itself, at today's size and speed. A program that never takes such an address
+  gets byte-for-byte the output it gets today.
+* Where the design can't follow a reference (below), the program fails as loudly as today: no silent wrong answers.
+
+Not a goal: references stored in memory (a struct field, a `Vec<&u32>`, an `Option<&u32>` in a field) that later have
+their address taken. They stay values. A program that does that keeps today's loud failure (see "Left out").
+
+## The design
+
+**Pointer form.** For a reference to a plain value, the backend already has a representation that carries an address:
+`Ref`'s, a pointer object with `$v` (a `Cell` for a local, a `FieldRef` for a field, an `Elem` for an array element).
+`&mut T` and references to slots use it today. The change is to use it, *per local and per function signature*, for
+some `&T`s that are `RefVal` by type.
+
+**Per local.** Within a function, a local of type `&T` (with `T` plain) is in pointer form when the function needs its
+address, or passes it somewhere that does. Reading `*r` is then `r.$v`; making it, `r = &place`, gives the place's
+pointer (the place becomes a cell if it is a local, as it does today when its address is taken). This generalizes
+`addr_of`'s side variables, which are this for one case.
+
+**Per signature.** For each function instance (monomorphized: each `Instance`), each parameter of type `&T` (plain
+`T`) and the return value (if `&T`) is either value form, as today, or pointer form. A call site adapts:
+
+* passing a pointer-form local to a value-form parameter: `r.$v`;
+* passing a value-form local to a pointer-form parameter: the caller needs it in pointer form too (propagation,
+  below). If it can't have one (it came from memory), the argument is a `Copied`, and today's loud failure stays
+  where the address is used;
+* returns: the same in reverse.
+
+**Deciding.** A whole-program fixed point, computed in the pass that finds every function (`discover`, which already
+gathers rcfree.rs's facts and the TypeId check's), then checked by each real pass as those are:
+
+1. *Seeds*: a local of type `&T` whose address is taken: `r as *const T`, `&raw const *r`, or `addr_of!(*r)`. This is
+   what `addr_of`'s `wanted` finds today, but for every local, arguments and call results included.
+2. *Edges* the discover pass records for each function:
+   * local `a` gets `b` (`a = b`, or `a = &*b` with the same type): if `a` needs pointer form, so does `b`;
+   * parameter `i` of `f`: its local in `f`, both ways;
+   * a call `x = g(.., a, ..)`: `a` and `g`'s parameter, and `x` and `g`'s return;
+   * `return r`: `r` and the function's return.
+3. Propagate "needs pointer form" along the edges until nothing changes. Each local and signature slot ends up value
+   or pointer form, and every function instance has one signature for all its callers.
+
+**Calls the edges can't see.** A function reached through a function pointer, a vtable (`dyn Trait`) or a closure
+coerced to one keeps value form in every slot, so that all its callers agree without being known. Inside such a
+function, a seeded local whose value came in through such a slot gets a `Copied`, as today, and fails loudly if its
+address is compared. rustc tells us which instances escape like this: the reify casts and vtable entries the discover
+pass meets.
+
+## Cost
+
+Only the locals and slots that end up in pointer form change, and they are rare in practice: they need an address
+taken somewhere downstream. For a program with none, the output is today's. The discover pass already exists, so the
+analysis costs one map per function, not a pass of its own. Size and speed are measured on Lazuli's counter and
+TodoMVC as for the size work, and the survey's sizes (`survey/sizes.txt`): any growth there has to come from the
+tests that needed it.
+
+## Building it, step by step
+
+Every step behind `JS_REF_ADDR=0` (off: today's behaviour) until it is on by default, each followed by the harness,
+the full survey and Lazuli's checks.
+
+1. **Tests first.** Harness programs for each shape, against native: the slab and once_cell shapes reduced to a few
+   lines; an address taken from a parameter, from a call's result, two levels down a call chain, in a generic
+   function, in a recursive one; `ptr::eq` of two references that came different ways to one place; a reference
+   through a function pointer and a `dyn` method (must keep failing loudly, with the message checked); and a program
+   with no such address (its output must not change).
+2. **Facts.** The discover pass records seeds and edges per instance. No change to the output yet; a `JS_REF_REPORT`
+   switch prints the decisions, for review on the tests and on Lazuli (which should have none).
+3. **Locals in pointer form within one function**, replacing `addr_of`'s side variables with the general rule. The
+   single-function cases pass; the rest is unchanged.
+4. **Signatures and call sites**: pointer-form parameters and returns, and the adaptation at each call. slab's and
+   once_cell's tests pass.
+5. **Escaping instances** keep value form, with the loud failure inside them tested.
+6. Narrow the entries in survey/expected.toml to what's left (`key_of_zst`; the survey's `--strict` report says what
+   is stale), and remove the ROADMAP item.
+
+## Risks
+
+* **Mismatched forms.** A caller and callee disagreeing on a slot's form is a silent wrong read: `x.$v` of a number is
+  `undefined`. Guards: one decision per instance, used by every call site; the runtime check `$refPtr(x)` on
+  pointer-form parameters while the work is in progress (cheap, removed at the end); and the tests above.
+* **Places that must become cells.** A local whose reference goes out in pointer form must live in a cell for as long
+  as the reference does. The backend already does this for `&mut` and for `addr_of`; the same rule applies.
+* **Generic code is per instance**, so `fn f<T>(x: &T)` may be pointer form for `T = u32` and value form for
+  `T = u8`. That's correct (they are different JS functions), but it means the decisions must use the instance,
+  never the generic definition.
+* **Interaction with the optimizer's passes** (copies, local_copies, the inliner): they see the lowered JS, where
+  pointer form is already explicit (`.$v`), so they need no change. The size work's merged rounds are checked again by
+  the survey.
+
+## Left out, on purpose
+
+* References stored in memory and read back before their address is taken: they stay values, and the address is
+  still refused loudly. Covering them would need every field of type `&T` program-wide to agree on one form.
+* Zero-sized values (`ZstAddr`): their addresses are deliberately not distinct (Rust doesn't promise it).
+
+## What it opens
+
+The facts describe where references to plain values flow. The same machinery, recording which places are reached
+through a `&mut` or `*mut`, would let TypeIds be shared per place rather than only in programs that never write one
+in place (see ROADMAP.md), and other copies of immutable aggregates be dropped where nothing writes through a pointer.
+That is a separate step, with its own design.
