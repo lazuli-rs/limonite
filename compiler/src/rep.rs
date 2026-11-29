@@ -275,7 +275,21 @@ impl<'tcx> Cx<'tcx> {
         if !t.is_union() || !self.sized(t) || self.layout(t).size.bytes() == 0 { return false }
         let fs = self.fields(t, FIRST_VARIANT);
         // two or more real fields; MaybeUninit (`uninit: ()` and the value) stays as it is
-        fs.len() >= 2 && fs.iter().all(|(_, f)| matches!(self.kind(self.peel(*f)), Num(..) | Big(..)) || matches!(self.kind(self.peel(*f)), Arr(e, _) if self.storage(e) != "Array" && matches!(self.kind(e), Num(..) | Big(..))))
+        // (and structs made of numbers, bools, fieldless enums, byte arrays and such structs: their members read and
+        // written through the bytes, cg.rs `byte_layout`, docs/FLATTEN.md)
+        fs.len() >= 2 && fs.iter().all(|(_, f)| matches!(self.kind(self.peel(*f)), Num(..) | Big(..)) || matches!(self.kind(self.peel(*f)), Arr(e, _) if self.storage(e) != "Array" && matches!(self.kind(e), Num(..) | Big(..))) || self.plain_struct(*f, 0))
+    }
+    /// A struct whose bytes say all of it: numbers, bools, fieldless enums, byte arrays and such structs (what cg.rs
+    /// `byte_layout` describes)
+    pub fn plain_struct(&self, t: Ty<'tcx>, depth: u32) -> bool {
+        let t = self.peel(t);
+        if depth > 4 || !matches!(self.kind(t), Struct) || !self.sized(t) || t.is_union() { return false }
+        self.fields(t, FIRST_VARIANT).iter().all(|(_, f)| self.void(*f) || match self.kind(self.peel(*f)) {
+            Num(..) | Big(..) | Bool | EnumNum => true,
+            Arr(e, _) => matches!(self.kind(e), Num(8, ..)),
+            Struct => self.plain_struct(*f, depth + 1),
+            _ => false,
+        })
     }
     fn struct_kind(&self, t: Ty<'tcx>, v: VariantIdx) -> Kind<'tcx> {
         let fs = self.fields(t, v);

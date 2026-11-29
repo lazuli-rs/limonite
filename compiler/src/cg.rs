@@ -571,6 +571,8 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                 // (a 128-bit member: its 16 bytes as a BigInt, read and written through `$v`)
                 Kind::Big(128, sg) => mem(call("$u128At", vec![pl.e.clone(), E::Bool(sg)]), "$v"),
                 Kind::Num(..) | Kind::Big(..) => idx(view(cx.storage(ft), 1), num(0)),
+                // (a struct member: a view whose fields are the bytes', rt.js `$structAt`)
+                Kind::Struct => { let l = self.byte_layout(ft, 0).ok_or_else(|| format!("union member {ft} as bytes"))?; cx.flag_clone(ft); call("$structAt", vec![pl.e.clone(), num(0), l]) }
                 _ => E::Undef,
             });
         }
@@ -1197,6 +1199,10 @@ impl<'a, 'tcx> F<'a, 'tcx> {
         let k = cx.kind(t);
         if let (Some(u), true) = (union_field, cx.byte_union(t)) {
             let ft = cx.peel(cx.fields(t, FIRST_VARIANT)[u.as_usize()].1);
+            if matches!(cx.kind(ft), Kind::Struct) {
+                let l = self.byte_layout(ft, 0).ok_or_else(|| format!("union member {ft} as bytes"))?;
+                return Ok(call("$unionOfStruct", vec![num(cx.layout(t).size.bytes() as u32), l, ops.into_iter().next().unwrap_or(E::Undef)]));
+            }
             let c = match cx.kind(ft) { Kind::Arr(e, _) => cx.storage(e), _ => cx.storage(ft) };
             return Ok(call("$unionOf", vec![num(cx.layout(t).size.bytes() as u32), glob(c), ops.into_iter().next().unwrap_or(E::Undef)]));
         }

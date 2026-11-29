@@ -168,7 +168,7 @@ class PunPtr {
 // and is the pointer it was, writes through it reaching the struct)
 const layouts = new WeakMap();
 export const $layout = (C, n, F) => { let m = layouts.get(C); if (m === undefined) layouts.set(C, (m = new Map())); let L = m.get(n); if (L === undefined) m.set(n, (L = mkLayout(C, n, F))); return L; };
-const mkLayout = (C, n, F) => ({ n,
+const mkLayout = (C, n, F) => ({ n, C, F,
   get: (k, o) => new C(...F.map(([, at, d]) => (typeof d === "number" ? k.u8.slice(o + at, o + at + d) : d === "ptr" ? $addr(k.dv.getUint32(o + at, true)) : d.get(k, o + at)))),
   set: (k, o, x) => { for (const [f, at, d] of F) { const v = x[f]; if (typeof d === "number") k.u8.set(v, o + at); else if (d === "ptr") k.dv.setUint32(o + at, $addrOf(v), true); else d.set(k, o + at, v); } },
 });
@@ -183,6 +183,27 @@ export const $nicheIn = (u, nv, bool, n) => Array.from({ length: n }, (_, i) => 
 // an array of objects that are references is their addresses, `$bits`)
 export function $structsToBytes(a, L) { const k = new Block(new ArrayBuffer(a.length * L.n), null); for (let i = 0; i < a.length; i++) L.set(k, i * L.n, a[i]); return k.u8; }
 export function $bytesToStructs(u8, L, n) { const k = new Block(u8.slice().buffer, null); return Array.from({ length: n }, (_, i) => L.get(k, i * L.n)); }
+// A union's struct member, kept in the union's bytes (cg.rs `field`, docs/FLATTEN.md): a view whose fields read and
+// write the bytes, decoded whole as a copy ($clone), written whole field by field ($set)
+const blocks = new WeakMap();
+const blockAt = (u) => { let k = blocks.get(u.buffer); if (k === undefined) blocks.set(u.buffer, (k = new Block(u.buffer, null))); return k; };
+function viewProto(L) {
+  if (L.proto) return L.proto;
+  const P = Object.create(L.C.prototype);
+  for (const [f, at, d] of L.F) {
+    Object.defineProperty(P, f, typeof d === "number"
+      ? { get() { return this.$k.u8.subarray(this.$o + at, this.$o + at + d); }, set(x) { this.$k.u8.set(x, this.$o + at); } }
+      : d.F ? { get() { return view(this.$k, this.$o + at, d); }, set(x) { d.set(this.$k, this.$o + at, x); } }
+      : { get() { return d.get(this.$k, this.$o + at); }, set(x) { d.set(this.$k, this.$o + at, x); } });
+  }
+  Object.defineProperty(P, "$clone", { value() { return L.get(this.$k, this.$o); } });
+  Object.defineProperty(P, "$set", { value(x) { L.set(this.$k, this.$o, x); } });
+  Object.defineProperty(P, "$v", { get() { return this; }, set(x) { L.set(this.$k, this.$o, x); } });
+  return (L.proto = P);
+}
+const view = (k, o, L) => { const v = Object.create(viewProto(L)); v.$k = k; v.$o = o; return v; };
+export const $structAt = (u, o, L) => view(blockAt(u), u.byteOffset + o, L);
+export const $unionOfStruct = (n, L, v) => { const r = new Uint8Array(n); L.set(blockAt(r), 0, v); return r; };
 // A byte pointer to a struct. `ro` (from a *const cast) lets it hand out copies of its bytes as arrays.
 export function $bytesOf(p, L, ro) {
   if (p === null || p instanceof Addr || p instanceof Off || p instanceof Copied) return $pun(p);
