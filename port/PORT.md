@@ -90,6 +90,10 @@ an object could look unreferenced while a holder the collector cannot see still 
   its entry, whatever references the map. Other keys are held by the map until deleted.
 * `collect()` repeats until a pass frees nothing: what a freed object held through an untraced closure becomes
   unreachable only once that object is gone.
+* **When a thread ends**, its garbage cycles are freed (a last `collect()`, while gcmodule's object space is still
+  alive). What is still held then, by a thread-local destroyed after that space (one touched before the thread's
+  first object), is leaked with the thread: its handles are forgotten, never dropped against the freed space
+  (`src/gc.rs`; tests/teardown.rs).
 
 **Rule: no `Drop` impl may call a `Func` (or anything that might).** When `collect()` frees a cycle it drops the
 objects' contents in no particular order, so a traced function's captures can already be gone when another object in

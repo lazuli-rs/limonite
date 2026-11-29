@@ -65,8 +65,8 @@ impl<T: Trace + fmt::Debug> fmt::Debug for Obj<T> {
 mod imp {
     use super::Trace;
     /// A reference to a JS-style object
-    pub struct Obj<T: Trace>(gcmodule::Cc<T>);
-    impl<T: Trace> Obj<T> { pub fn new(v: T) -> Obj<T> { Obj(gcmodule::Cc::new(v)) } }
+    pub struct Obj<T: Trace>(crate::gc::Gc<T>);
+    impl<T: Trace> Obj<T> { pub fn new(v: T) -> Obj<T> { Obj(crate::gc::Gc::new(v)) } }
     impl<T: Trace> Clone for Obj<T> { fn clone(&self) -> Self { Obj(self.0.clone()) } }
     impl<T: Trace> core::ops::Deref for Obj<T> { type Target = T; fn deref(&self) -> &T { &self.0 } }
     impl<T: Trace> Trace for Obj<T> {
@@ -319,7 +319,8 @@ mod imp_value {
     //! no box (`Handle`): each clone of the value is a clone of the handle, owning its own count, so tracing it from
     //! its holder is exactly tracing a field of that type. Its identity is the object's (its key).
     use crate::collections::{Key, KeyId};
-    use gcmodule::{Cc, Trace, Tracer};
+    use crate::gc::Gc as Cc;
+    use gcmodule::{Trace, Tracer};
     use std::any::Any;
     use std::rc::Rc;
     /// the value and, for `Value::keyed`, how a `Map`/`Set` keys it
@@ -555,7 +556,8 @@ traced_sigs! {
 #[cfg(not(limonite))]
 mod imp_func {
     use super::TracedSig;
-    use gcmodule::{Cc, Trace, Tracer};
+    use crate::gc::Gc as Cc;
+    use gcmodule::{Trace, Tracer};
     use std::rc::Rc;
     /// The closure, and for a traced one the node owning what it captured. The closure of a traced function is
     /// held only by `Inner`s, each holding the node too, so the node outlives every call; it reads the captures

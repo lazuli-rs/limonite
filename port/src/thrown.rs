@@ -78,7 +78,8 @@ mod imp {
 #[cfg(not(limonite))]
 mod imp {
     use super::ThrownValue;
-    use gcmodule::{Cc, Trace, Tracer};
+    use crate::gc::Gc as Cc;
+    use gcmodule::{Trace, Tracer};
     use std::rc::Rc;
     /// a value the collector sees into
     pub trait TracedValue: ThrownValue + Trace { fn value(&self) -> &dyn ThrownValue; }

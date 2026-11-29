@@ -14,6 +14,8 @@
 pub mod console;
 mod collections;
 mod event_loop;
+#[cfg(not(limonite))]
+mod gc;
 mod obj;
 mod num;
 mod object;
