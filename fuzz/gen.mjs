@@ -19,7 +19,9 @@ export function generate(seed) {
   const BITS = { u8: 8, u16: 16, u32: 32, u64: 64, u128: 128, usize: 32, i8: 8, i16: 16, i32: 32, i64: 64, i128: 128, isize: 32 };
   const signed = (t) => t.startsWith("i");
   const I = (t) => ({ k: "int", t });
-  const scalar = () => chance(0.8) ? I(pick(INTS)) : chance(0.5) ? { k: "bool" } : { k: "f64" };
+  // (f32: the fifth set, docs/FUZZ.md)
+  const scalar = () => chance(0.8) ? I(pick(INTS)) : chance(0.5) ? { k: "bool" } : chance(0.7) ? { k: "f64" } : { k: "f32" };
+  const flt = (t) => t.k === "f64" || t.k === "f32";
   const structs = [];
   const nstructs = 1 + int(3);
   for (let i = 0; i < nstructs; i++) {
@@ -32,9 +34,14 @@ export function generate(seed) {
   const anyType = (d = 0) => {
     const r = rnd();
     // (cells, maps and chars: fuzz/gen.mjs's second set, docs/FUZZ.md)
-    if (d <= 1 && r < 0.06) return { k: "rc", e: I(pick(INTS)) };
-    if (d <= 1 && r < 0.11) return { k: "map", kt: I(pick(INTS)), vt: I(pick(INTS)) };
-    if (r < 0.15) return { k: "char" };
+    if (d <= 1 && r < 0.05) return { k: "rc", e: I(pick(INTS)) };
+    if (d <= 1 && r < 0.09) return { k: "map", kt: I(pick(INTS)), vt: I(pick(INTS)) };
+    // (hash maps and sets, deques and heaps: the fifth set)
+    if (d <= 1 && r < 0.12) return { k: "hmap", kt: I(pick(INTS)), vt: I(pick(INTS)) };
+    if (d <= 1 && r < 0.14) return { k: "hset", e: I(pick(INTS)) };
+    if (d <= 1 && r < 0.16) return { k: "deque", e: I(pick(INTS)) };
+    if (d <= 1 && r < 0.18) return { k: "heap", e: I(pick(INTS)) };
+    if (r < 0.21) return { k: "char" };
     if (d > 1 || r < 0.5) return scalar();
     if (r < 0.58) return { k: "tuple", a: scalar(), b: scalar() };
     if (r < 0.66) return { k: "arr", e: scalar(), n: 1 + int(5) };
@@ -49,6 +56,11 @@ export function generate(seed) {
       case "int": return t.t;
       case "bool": return "bool";
       case "f64": return "f64";
+      case "f32": return "f32";
+      case "hmap": return `HashMap<${ts(t.kt)}, ${ts(t.vt)}>`;
+      case "hset": return `HashSet<${ts(t.e)}>`;
+      case "deque": return `VecDeque<${ts(t.e)}>`;
+      case "heap": return `BinaryHeap<${ts(t.e)}>`;
       case "tuple": return `(${ts(t.a)}, ${ts(t.b)})`;
       case "arr": return `[${ts(t.e)}; ${t.n}]`;
       case "vec": return `Vec<${ts(t.e)}>`;
@@ -62,7 +74,7 @@ export function generate(seed) {
     }
   };
   const same = (a, b) => ts(a) === ts(b);
-  const copy = (t) => t.k === "int" || t.k === "bool" || t.k === "f64" || t.k === "char" || (t.k === "tuple" && copy(t.a) && copy(t.b)) || (t.k === "arr" && copy(t.e)) || (t.k === "opt" && copy(t.e)) || (t.k === "struct" && structs[t.i].every(copy));
+  const copy = (t) => t.k === "int" || t.k === "bool" || flt(t) || t.k === "char" || (t.k === "tuple" && copy(t.a) && copy(t.b)) || (t.k === "arr" && copy(t.e)) || (t.k === "opt" && copy(t.e)) || (t.k === "struct" && structs[t.i].every(copy));
   const ord = (t) => t.k === "int" || t.k === "bool" || t.k === "char" || (t.k === "tuple" && ord(t.a) && ord(t.b));
 
   // ---- literals
@@ -77,7 +89,7 @@ export function generate(seed) {
     return `${big ? BigInt(int(m)) * 1000003n : int(Math.min(m, 4294967295))}${t}`;
   };
   // (typed, `0.1f64`: a method on an untyped float literal is ambiguous)
-  const floatLit = () => pick(["0.0f64", "1.0f64", "(-2.5f64)", "0.1f64", "3.75f64", "1e10f64", "(-1e-5f64)", "123.456f64", "f64::MAX", "f64::MIN_POSITIVE"]);
+  const floatLit = (ft = "f64") => pick(["0.0f64", "1.0f64", "(-2.5f64)", "0.1f64", "3.75f64", "1e10f64", "(-1e-5f64)", "123.456f64", "f64::MAX", "f64::MIN_POSITIVE", "16777217.0f64", "(-0.0f64)"]).replaceAll("f64", ft);
 
   // ---- scope: [{name, t, mut}]
   let scope = [];
@@ -95,6 +107,11 @@ export function generate(seed) {
       case "int": return intExpr(t.t, d);
       case "bool": return boolExpr(d);
       case "f64": return floatExpr(d);
+      case "f32": return floatExpr(d, "f32");
+      case "hmap": { const n = int(4); return n === 0 ? "HashMap::new()" : `HashMap::from([${Array.from({ length: n }, () => `(${expr(t.kt, d + 1)}, ${expr(t.vt, d + 1)})`).join(", ")}])`; }
+      case "hset": { const v = pick(scope.filter((v) => v.t.k === "vec" && same(v.t.e, t.e)).concat([null])); return v && chance(0.5) ? `${v.name}.iter().copied().collect::<HashSet<_>>()` : `HashSet::from([${Array.from({ length: int(4) }, () => expr(t.e, d + 1)).join(", ")}])`; }
+      case "deque": return `VecDeque::from(vec![${Array.from({ length: int(4) }, () => expr(t.e, d + 1)).join(", ")}])`;
+      case "heap": return `BinaryHeap::from(vec![${Array.from({ length: int(5) }, () => expr(t.e, d + 1)).join(", ")}])`;
       case "tuple": return `(${expr(t.a, d + 1)}, ${expr(t.b, d + 1)})`;
       case "arr": return chance(0.5) && copy(t.e) ? `[${expr(t.e, d + 1)}; ${t.n}]` : `[${Array.from({ length: t.n }, () => expr(t.e, d + 1)).join(", ")}]`;
       case "vec": { const n = 1 + int(4); return chance(0.2) && ord(t.e) ? `{ let mut w = vec![${Array.from({ length: n }, () => expr(t.e, d + 1)).join(", ")}]; w.sort(); w }` : `vec![${Array.from({ length: n }, () => expr(t.e, d + 1)).join(", ")}]`; }
@@ -130,6 +147,7 @@ export function generate(seed) {
       case "int": return intLit(t.t);
       case "bool": return pick(["true", "false"]);
       case "f64": return floatLit();
+      case "f32": return floatLit("f32");
       default: return expr(t, 1); // aggregates of literals are built anyway; depth is reset rarely
     }
   };
@@ -152,7 +170,7 @@ export function generate(seed) {
       case 12: return `${x()}.saturating_sub(${x()})`;
       case 13: return `(${expr(I(pick(INTS)), d + 1)} as ${t})`;
       case 14: return `(${expr({ k: "bool" }, d + 1)} as ${t})`;
-      case 15: return `(${expr({ k: "f64" }, d + 1)} as ${t})`;
+      case 15: return `(${expr({ k: pick(["f64", "f32"]) }, d + 1)} as ${t})`;
       case 16: return `(${x()}.count_ones() as ${t})`;
       case 17: return `(${x()}.leading_zeros() as ${t})`;
       case 18: return `if ${boolExpr(d + 1)} { ${x()} } else { ${x()} }`;
@@ -165,7 +183,53 @@ export function generate(seed) {
   // an integer of type t from the second set's values: a cell, a map, a char, a string, a slice's methods
   const moreInt = (t, d) => {
     const of = (k, pred = () => true) => pick(scope.filter((v) => v.t.k === k && pred(v)).concat([null]));
-    switch (int(12)) {
+    switch (int(19)) {
+      // (the fifth set: hash maps and sets, deques, heaps; traits with consts and default methods, generic over them;
+      // an iterator of our own, closures returned and boxed; Ord; parsing)
+      case 15: { const v = of("hmap", (v) => v.t.vt.t === t), w = of("hset"), q = of("deque", (v) => v.t.e.t === t), h = of("heap", (v) => v.t.e.t === t); return pick([
+        v && `(*${v.name}.get(&${expr(v.t.kt, d + 1)}).unwrap_or(&${intLit(t)}))`,
+        v && `${v.name}.values().fold(0 as ${t}, |a, x| a.wrapping_add(*x))`,
+        v && `(${v.name}.contains_key(&${expr(v.t.kt, d + 1)}) as ${t})`,
+        w && `(${w.name}.len() as ${t})`,
+        w && `(${w.name}.contains(&${expr(w.t.e, d + 1)}) as ${t})`,
+        w && `${w.name}.iter().fold(0 as ${t}, |a, x| a ^ (*x as ${t}))`,
+        q && `${q.name}.front().copied().unwrap_or(${intLit(t)})`,
+        q && `${q.name}.iter().rev().fold(0 as ${t}, |a, x| a.rotate_left(3) ^ *x)`,
+        q && `${q.name}.get(${expr(I("usize"), d + 1)} % (${q.name}.len() + 1)).copied().unwrap_or(${intLit(t)})`,
+        h && `${h.name}.peek().copied().unwrap_or(${intLit(t)})`,
+        h && `${h.name}.clone().into_sorted_vec().iter().fold(0 as ${t}, |a, x| a.wrapping_mul(3).wrapping_add(*x))`,
+      ].filter(Boolean).concat([null])); }
+      case 16: { const v = of("vec", (v) => v.t.e.k === "int"); return pick([
+        `(${expr(I(t), d + 1)}.dbl() as ${t})`,
+        `(<${t} as Tw>::K as ${t})`,
+        v ? `(gtw(&${v.name}) as ${t})` : `(gtw(&[${expr(I(t), d + 1)}, ${expr(I(t), d + 1)}]) as ${t})`,
+        `(Ctr { n: ${expr(I("u32"), d + 1)} % 9, step: ${expr(I("u32"), d + 1)} }.filter(|x| x % 3 != 0).fold(0u32, |a, b| a.wrapping_add(b)) as ${t})`,
+        `(Ctr { n: ${expr(I("u32"), d + 1)} % 7, step: 3 }.zip(Ctr { n: 5, step: ${expr(I("u32"), d + 1)} }).map(|(a, b)| a ^ b).last().unwrap_or(1) as ${t})`]); }
+      case 17: { const a = expr(I("u64"), d + 1), b = expr(I("u64"), d + 1); return pick([
+        `(mk(${a})(${b}) as ${t})`,
+        `{ let fs: Vec<Box<dyn Fn(u64) -> u64>> = vec![Box::new(mk(${a})), Box::new(|x: u64| x.rotate_left(5)), Box::new(mk(7))]; fs.iter().fold(${b}, |a, f| f(a)) as ${t} }`,
+        `((${expr(I(t), d + 1)}, ${expr({ k: "bool" }, d + 1)}).cmp(&(${expr(I(t), d + 1)}, ${expr({ k: "bool" }, d + 1)})) as i8 as ${t})`,
+        `(${expr(I(t), d + 1)}.partial_cmp(&${expr(I(t), d + 1)}).map_or(9, |o| o as i8) as ${t})`]); }
+      case 18: { const x = expr(I(t), d + 1); return pick([
+        `${x}.to_string().parse::<${t}>().unwrap()`,
+        `${t}::from_str_radix(&format!("{:x}", ${x}), 16).unwrap()`,
+        `"${pick(["12", "-7", "300", "0x1f", "", "+5", " 4", "99999999999999999999"])}".parse::<${t}>().unwrap_or(${intLit(t)})`]); }
+      // (the fourth set: raw pointers and addresses, all in bounds; docs/FUZZ.md)
+      case 12: { const v = of("vec", (v) => v.t.e.k === "int" && v.t.e.t === t) ?? of("arr", (v) => v.t.e.k === "int" && v.t.e.t === t); if (!v) return null; const n = v.t.k === "vec" ? `${v.name}.len()` : `${v.t.n}`, i = expr(I("usize"), d + 1), j = expr(I("usize"), d + 1); return pick([
+        `{ let p = ${v.name}.as_ptr(); let i: usize = ${i}; unsafe { *p.add(i % ${n}) } }`,
+        `{ let p = ${v.name}.as_ptr(); let (i, j): (usize, usize) = (${i} % ${n}, ${j} % ${n}); unsafe { p.add(i).offset_from(p.add(j)) as ${t} } }`,
+        `{ let i: usize = ${i} % ${n}; ((&${v.name}[i] as *const ${t} as usize - ${v.name}.as_ptr() as usize) / std::mem::size_of::<${t}>()) as ${t} }`,
+        `{ let n = ${n}; let s = unsafe { std::slice::from_raw_parts(${v.name}.as_ptr(), n) }; s.iter().fold(0 as ${t}, |a, x| a.wrapping_add(*x)) }`,
+        `{ let i: usize = ${i} % ${n}; unsafe { std::ptr::read(${v.name}.as_ptr().add(i)) } }`,
+        `((${v.name}.as_ptr().wrapping_add(${n}) > ${v.name}.as_ptr()) as ${t})`]); }
+      case 13: { const v = of("vec", (v) => v.t.e.k === "struct") ?? of("arr", (v) => v.t.e.k === "struct"); if (!v) return null; const n = v.t.k === "vec" ? `${v.name}.len()` : `${v.t.n}`, S = `S${v.t.e.i}`, i = expr(I("usize"), d + 1); return pick([
+        `{ let i: usize = ${i} % ${n}; ((&${v.name}[i] as *const ${S} as usize - ${v.name}.as_ptr() as usize) / std::mem::size_of::<${S}>()) as ${t} }`,
+        `{ let i: usize = ${i} % ${n}; let e = &${v.name}[i]; ((&e.f0 as *const _ as usize - ${v.name}.as_ptr() as usize) / std::mem::size_of::<${S}>()) as ${t} }`,
+        `{ let (i, j): (usize, usize) = (${i} % ${n}, ${expr(I("usize"), d + 1)} % ${n}); (((&${v.name}[i] as *const ${S}) < (&${v.name}[j] as *const ${S})) as ${t}) }`]); }
+      case 14: { const sv = of("struct"); if (!sv) return null; const S = `S${sv.t.i}`, j = int(structs[sv.t.i].length); return pick([
+        `(((&${sv.name}.f${j} as *const _ as usize - &${sv.name} as *const ${S} as usize) == std::mem::offset_of!(${S}, f${j})) as ${t})`,
+        `(std::mem::size_of::<${S}>() as ${t})`,
+        `(std::mem::align_of::<${S}>() as ${t})`]); }
       case 9: { const v = of("vec", (v) => v.t.e.k === "int" && v.t.e.t === t); const w = v && (of("vec", (w) => w.t.e.k === "int" && w.t.e.t === t) ?? v); return v ? pick([
         `${v.name}.iter().zip(${w.name}.iter()).map(|(a, b)| a ^ b).fold(0 as ${t}, |a, x| a.wrapping_add(x))`,
         `${v.name}.iter().scan(0 as ${t}, |s, x| { *s = s.wrapping_add(*x); Some(*s) }).last().unwrap_or(0)`,
@@ -194,24 +258,28 @@ export function generate(seed) {
       case 1: return `(${x()} == ${x()})`;
       case 2: return `(${expr({ k: "bool" }, d + 1)} && ${expr({ k: "bool" }, d + 1)})`;
       case 3: return `!${expr({ k: "bool" }, d + 1)}`;
-      case 4: { const f = () => expr({ k: "f64" }, d + 1); return `(${f()} <= ${f()})`; }
+      case 4: { const k = pick(["f64", "f32"]), f = () => expr({ k }, d + 1); return pick([`(${f()} <= ${f()})`, `${f()}.is_nan()`, `(${f()}.total_cmp(&${f()}) == std::cmp::Ordering::Less)`]); }
       case 5: { const v = pick(scope.filter((v) => v.t.k === "opt").concat([null])); return v ? `${v.name}.is_some()` : `(${x()} >= ${x()})`; }
       case 6: { const v = pick(scope.filter((v) => v.t.k === "enum").concat([null])); return v ? `matches!(${v.name}, E::B(_))` : `(${x()} != ${x()})`; }
       default: return pick(["true", "false"]);
     }
   };
-  const floatExpr = (d) => {
-    const f = () => expr({ k: "f64" }, d + 1);
-    switch (int(9)) {
+  const floatExpr = (d, ft = "f64") => {
+    const f = () => expr({ k: ft }, d + 1);
+    switch (int(11)) {
+      case 9: return `(${expr({ k: ft === "f64" ? "f32" : "f64" }, d + 1)} as ${ft})`;
+      // (not powi: its precision is documented as unspecified, and natively depends on what the optimizer folds)
+      case 10: return pick([`${f()}.mul_add(${f()}, ${f()})`, `${f()}.round()`, `${f()}.trunc()`, `(${f()}.min(${f()}) + 0.0)`, `${f()}.clamp(-1e3, 1e3)`, `"${pick(["1.5", "-0.25", "1e3", "inf", "NaN", "x"])}".parse::<${ft}>().unwrap_or(0.5)`]);
       case 0: return `(${f()} + ${f()})`;
       case 1: return `(${f()} * ${f()})`;
       case 2: return `(${f()} - ${f()})`;
       case 3: return `(${f()} / ${f()})`;
-      case 4: return `(${expr(I(pick(INTS)), d + 1)} as f64)`;
+      case 4: return `(${expr(I(pick(INTS)), d + 1)} as ${ft})`;
       case 5: return `${f()}.abs().sqrt()`;
       case 6: return `${f()}.floor()`;
-      case 7: return `${f()}.max(${f()})`;
-      default: return floatLit();
+      // (+ 0.0: of two equal arguments, +0.0 and -0.0, max and min may give either, as Rust's docs say)
+      case 7: return `(${f()}.max(${f()}) + 0.0)`;
+      default: return floatLit(ft);
     }
   };
 
@@ -223,13 +291,19 @@ export function generate(seed) {
     if (!t) return "{:?}";
     switch (t.k) {
       case "int": return pick(["{}", "{:?}", "{:x}", "{:#X}", "{:o}", "{:#b}", "{:>14}", "{:<6}|", "{:^11}", "{:+}", "{:012}", "{:e}", "{:#010x}"]);
-      case "f64": return pick(["{}", "{:?}", "{:.3}", "{:e}", "{:>14.2}", "{:+.1}", "{:E}", "{:.0}", "{:<10.4}|", "{:.2e}", "{:>12.3E}"]);
+      case "f64": case "f32": return pick(["{}", "{:?}", "{:.3}", "{:e}", "{:>14.2}", "{:+.1}", "{:E}", "{:.0}", "{:<10.4}|", "{:.2e}", "{:>12.3E}"]);
       case "bool": case "char": return pick(["{}", "{:?}", "{:>6}", "{:-^7}"]);
       case "string": return pick(["{}", "{:?}", "{:>8}|", "{:.2}", "{:*<9}", "{:^10.3}"]);
       default: return pick(["{:?}", "{:?}", "{:#?}"]);
     }
   };
-  const say = (name) => { const v = scope.find((x) => x.name === name); out.push(`println!("${name} ${spec(v?.t)}", ${name});`); };
+  // (a hash map or set printed sorted: its order is random natively)
+  const say = (name) => {
+    const v = scope.find((x) => x.name === name);
+    if (v && (v.t.k === "hmap" || v.t.k === "hset")) { out.push(`println!("${name} {:?}", { let mut s: Vec<_> = ${name}.iter().collect(); s.sort(); s });`); return }
+    if (v && v.t.k === "heap") { out.push(`println!("${name} {:?}", ${name}.clone().into_sorted_vec());`); return }
+    out.push(`println!("${name} ${spec(v?.t)}", ${name});`);
+  };
   const letStmt = (t, mut = chance(0.4)) => {
     const name = fresh();
     out.push(`let ${mut ? "mut " : ""}${name}: ${ts(t)} = ${expr(t)};`);
@@ -239,7 +313,7 @@ export function generate(seed) {
   };
   const stmt = (depth) => {
     const muts = scope.filter((v) => v.mut);
-    const r = int(22);
+    const r = int(27);
     if (r < 6 || !scope.length) { letStmt(anyType()); return }
     // (the value first: one that borrows the variable, `*v.borrow()`, would keep it borrowed while it is assigned)
     if (r === 6 && muts.length) { const v = pick(muts); out.push(`{ let x: ${ts(v.t)} = ${expr(v.t)}; ${v.name} = x; }`); say(v.name); return }
@@ -262,6 +336,21 @@ export function generate(seed) {
     if (r === 18) { const v = pick(scope.filter((v) => v.t.k === "rc").concat([null])); if (v) { if (chance(0.5)) { const w = fresh(); out.push(`let ${w} = Rc::clone(&${v.name});`); out.push(`{ let x = ${expr(v.t.e)}; *${w}.borrow_mut() = x; }`); } else out.push(`{ let mut b = ${v.name}.borrow_mut(); *b = b.wrapping_add(${intLit(v.t.e.t)}); }`); say(v.name); return } }
     if (r === 19) { const v = pick(muts.filter((v) => v.t.k === "map").concat([null])); if (v) { const k = expr(v.t.kt); out.push(pick([`${v.name}.insert(${k}, ${expr(v.t.vt)});`, `${v.name}.remove(&${k});`, `{ let e = ${v.name}.entry(${k}).or_insert(${intLit(v.t.vt.t)}); *e = e.wrapping_add(1); }`, `${v.name}.retain(|k, v| (*k as u64) % 3 != 0 || *v > ${intLit(v.t.vt.t)});`])); say(v.name); return } }
     if (r === 20) { const v = pick(muts.filter((v) => v.t.k === "string").concat([null])); if (v) { out.push(pick([`${v.name}.push(${expr({ k: "char" })});`, `${v.name}.push_str(&${expr({ k: "string" })});`, `${v.name}.insert(0, ${expr({ k: "char" })});`, `${v.name} = ${v.name}.trim().to_string();`, `${v.name}.retain(|c| c != 'a');`])); say(v.name); return } }
+    // (the fourth set: writes through raw pointers, ptr::swap, mem::swap/replace/take, Rc identity)
+    if (r === 22) { const v = pick(muts.filter((v) => (v.t.k === "vec" || v.t.k === "arr") && copy(v.t.e)).concat([null])); if (v) { const n = v.t.k === "vec" ? `${v.name}.len()` : `${v.t.n}`, e = expr(v.t.e), a = expr(I("usize")), b = expr(I("usize"));
+      out.push(`{ let e: ${ts(v.t.e)} = ${e}; let (a, b): (usize, usize) = (${a}, ${b}); let n = ${n}; let p = ${v.name}.as_mut_ptr(); unsafe { ` + pick([`*p.add(a % n) = e;`, `std::ptr::swap(p.add(a % n), p.add(b % n));`, `std::ptr::write(p.add(b % n), e);`, `let x = std::ptr::read(p.add(a % n)); *p.add(b % n) = x;`]) + " } }"); say(v.name); return } }
+    if (r === 23) { const t = anyType(1), vs = scope.filter((v) => v.mut && same(v.t, t)); if (vs.length >= 2) { const [x, y] = [vs[0], vs[1]]; out.push(pick([`std::mem::swap(&mut ${x.name}, &mut ${y.name});`, `{ let old = std::mem::replace(&mut ${x.name}, ${y.name}.clone()); ${y.name} = old; }`])); say(x.name); say(y.name); return }
+      const v = pick(muts.filter((v) => v.t.k === "vec" || v.t.k === "string").concat([null])); if (v) { letStmtRaw(v.t, `std::mem::take(&mut ${v.name})`); say(v.name); out.push(`${v.name} = ${expr(v.t)};`); say(v.name); return } }
+    if (r === 24) { const v = pick(scope.filter((v) => v.t.k === "rc").concat([null])); if (v) { const w = fresh(); out.push(`let ${w} = Rc::clone(&${v.name});`); letStmtRaw({ k: "bool" }, `Rc::ptr_eq(&${v.name}, &${w}) && Rc::as_ptr(&${v.name}) == Rc::as_ptr(&${w}) && !Rc::ptr_eq(&${v.name}, &Rc::new(RefCell::new(${expr(v.t.e)})))`); return } }
+    if (r === 25) { const v = pick(muts.filter((v) => ["hmap", "hset", "deque", "heap"].includes(v.t.k)).concat([null])); if (v) {
+      const k = v.t.k === "hmap" ? expr(v.t.kt) : expr(v.t.e), lt = v.t.k === "hmap" ? v.t.vt.t : v.t.e.t;
+      out.push(`{ let k: ${ts(v.t.k === "hmap" ? v.t.kt : v.t.e)} = ${k}; ` + pick({
+        hmap: () => [`${v.name}.insert(k, ${expr(v.t.vt)});`, `${v.name}.remove(&k);`, `*${v.name}.entry(k).or_insert(${intLit(lt)}) ^= 1;`, `${v.name}.retain(|k, v| (*k as u64) % 3 != 0 || *v > ${intLit(lt)});`],
+        hset: () => [`${v.name}.insert(k);`, `${v.name}.remove(&k);`, `${v.name}.retain(|x| (*x as u64) % 2 == 0);`, `${v.name} = ${v.name}.union(&HashSet::from([k])).copied().collect();`],
+        deque: () => [`${v.name}.push_front(k);`, `${v.name}.push_back(k);`, `${v.name}.pop_front();`, `if !${v.name}.is_empty() { ${v.name}.rotate_left(1); }`, `${v.name}.make_contiguous().sort();`],
+        heap: () => [`${v.name}.push(k);`, `${v.name}.pop();`, `${v.name}.extend([k, k]);`],
+      }[v.t.k]()) + " }"); say(v.name); return } }
+    if (r === 26) { const v = pick(muts.filter((v) => v.t.k === "vec" && v.t.e.k === "struct" && structs[v.t.e.i].every(ord)).concat([null])); if (v) { out.push(pick([`${v.name}.sort_by(|a, b| b.cmp(a));`, `${v.name}.sort();`, `${v.name}.dedup();`])); say(v.name); return } }
     if (r === 21) { const v = pick(muts.filter((v) => v.t.k === "vec").concat([null])); if (v) {
       // (the operands first: an index read from the vector itself while it is borrowed mutably is an error)
       // (and the length: `v.swap(..)` borrows `v` through DerefMut before its arguments are evaluated)
@@ -336,7 +425,14 @@ export function generate(seed) {
 
   const decl = [
     "#![allow(unused, overflowing_literals, unused_parens, unused_comparisons, unconditional_panic, clippy::all)]",
-    "use std::rc::Rc;\nuse std::cell::RefCell;\nuse std::collections::BTreeMap;",
+    "use std::rc::Rc;\nuse std::cell::RefCell;\nuse std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet, VecDeque};",
+    // (the fifth set: a trait with a const and a default method, for every integer type; an iterator; closures returned)
+    "trait Tw { const K: u32; fn tw(&self) -> u64; fn dbl(&self) -> u64 { self.tw().wrapping_mul(2).wrapping_add(Self::K as u64) } }",
+    "macro_rules! tw { ($($t:ty => $k:expr),*) => { $(impl Tw for $t { const K: u32 = $k; fn tw(&self) -> u64 { (*self as u64).rotate_left($k) ^ (std::mem::size_of::<$t>() as u64) } })* } }",
+    "tw!(u8 => 1, u16 => 2, u32 => 3, u64 => 4, u128 => 5, usize => 6, i8 => 7, i16 => 8, i32 => 9, i64 => 10, i128 => 11, isize => 12);",
+    "#[inline(never)]\nfn gtw<T: Tw>(v: &[T]) -> u64 { v.iter().map(|x| x.dbl()).fold(T::K as u64, |a, b| a.wrapping_add(b)) }",
+    "struct Ctr { n: u32, step: u32 }\nimpl Iterator for Ctr { type Item = u32; fn next(&mut self) -> Option<u32> { if self.n == 0 { None } else { self.n -= 1; Some(self.n.wrapping_mul(self.step)) } } }",
+    "fn mk(k: u64) -> impl Fn(u64) -> u64 { move |x| x.wrapping_mul(k) ^ (k >> 3) }",
     "#[inline(never)]\nfn gmax<T: PartialOrd + Copy>(v: &[T]) -> T { let mut m = v[0]; for &x in v { if x > m { m = x } } m }",
     "struct W<T>(T);\nimpl<T: std::fmt::Debug> W<T> { fn show(&self) -> String { format!(\"W({:?})\", self.0) } }",
     ...structs.map((fs, i) => `#[derive(Debug, Clone, PartialEq${fs.every(copy) ? ", Copy" : ""}${fs.every(ord) ? ", PartialOrd, Eq, Ord" : ""})]\nstruct S${i} { ${fs.map((f, j) => `f${j}: ${ts(f)}`).join(", ")} }`),

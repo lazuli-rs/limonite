@@ -33,9 +33,21 @@ pointer, a `$psub` that only failed without the optimizer) made the case for gen
   closures with state, and a panic ending one program in ten (out of bounds, unwrap, panic! with a message, expect,
   division by zero, a RefCell borrowed twice), its message and location compared. 3,000 seeds: one bug, `{:.N}` of
   an f64 of 1e21 or more (tests/fmtbigfloat.rs); then 6,000 more: nothing.
+* **Fourth set**: raw pointers and addresses: `as_ptr().add`, `offset_from`, an element's index from its address,
+  `slice::from_raw_parts`, `ptr::read`, `ptr::write` and `ptr::swap`, writes through `as_mut_ptr`, elements' and
+  fields' addresses ordered and compared with `offset_of!`, `size_of` and `align_of`; `mem::swap`, `replace` and
+  `take`; `Rc::ptr_eq` and `Rc::as_ptr`. 5,000 seeds: 15 programs, one bug, the address of an array that is a field
+  and of its elements, which was the array's own and not its owner's plus the offset (tests/addr_arrfield.rs).
+* **Fifth set**: `HashMap` and `HashSet` (printed sorted: their order is random natively), `VecDeque`,
+  `BinaryHeap`, `f32`; a trait with an associated const and a default method, for every integer type and generic
+  over them; an iterator of our own; closures returned (`impl Fn`) and boxed; `Ord` on tuples and structs; parsing
+  (`parse`, `from_str_radix`). 3,000 seeds: three bugs, `mul_add` (f64's recursed forever, f32's called a missing
+  `fmaf`; tests/mul_add.rs), an f32's `-0` displayed as `0` (tests/fmtf32zero.rs), and a 64-bit value compared with a
+  wider 128-bit one (pairs.rs; tests/widen128cmp.rs). Left out as Rust leaves them unspecified: `powi`'s precision
+  (natively it depends on what the optimizer folds) and which zero `max` and `min` give for +0.0 and -0.0.
 
 ## Growing it
 
-Not generated yet: unsafe code and raw pointers, `HashMap` (its iteration order is random natively), trait bounds
+Not generated yet: raw pointers stored in structs and read back, `HashMap` (its iteration order is random natively), trait bounds
 beyond one generic function, deeper nesting, threads (which don't work in JS anyway, and fail loudly). Each is a few
 rules in gen.mjs; add them one at a time, with a run of a few thousand seeds after each.

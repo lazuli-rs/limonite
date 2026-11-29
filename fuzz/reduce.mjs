@@ -8,7 +8,8 @@ import { check } from "./run.mjs";
 const file = path.resolve(process.argv[2]);
 const dir = path.dirname(file), tryFile = path.join(dir, "try.rs");
 const first = check(file, false);
-if (first.kind === "same" || first.kind === "generator") { console.log(`reduce: ${file} doesn't differ (${first.kind})`); process.exit(1); }
+// (a native build that fails here, though it ran when the program was found, is likely a machine under load: try again)
+if (first.kind === "same" || first.kind === "generator") { console.log(`reduce: ${file} doesn't differ (${first.kind}${first.detail ? ": " + first.detail.split("\n")[0] : ""})`); process.exit(1); }
 const want = (r) => r.kind === first.kind && r.optimizer === first.optimizer;
 let lines = fs.readFileSync(file, "utf8").split("\n");
 let tries = 0;
