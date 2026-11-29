@@ -1525,6 +1525,10 @@ impl<'a, 'tcx> F<'a, 'tcx> {
         let plain = |me: &mut Self| me.address(q, Ty::new_imm_ptr(cx.tcx, inner));
         let n = q.projection.iter().rposition(|e| !matches!(e, ProjectionElem::Field(..) | ProjectionElem::Downcast(..))).map_or(0, |i| i + 1);
         if n == q.projection.len() || !crate::refaddr::objects() { return plain(self) }
+        // (a field holding an array, or a slot (`MaybeUninit<[T; N]>`): an array is its own pointer, with conversions of
+        // its own, `$arrPtr`; such a field keeps the pointer it had)
+        // (nor a zero-sized one, whose pointer is a made-up address, `ZstAddr`)
+        if matches!(cx.kind(cx.peel(inner)), Kind::Arr(..)) || cx.is_slot(inner) || !cx.sized(inner) || cx.void(inner) { return plain(self) }
         let prefix = Place { local: q.local, projection: cx.tcx.mk_place_elems(&q.projection[..n]) };
         let mut owner = prefix.ty(&self.body.local_decls, cx.tcx).ty;
         if !cx.sized(owner) || cx.is_slot(owner) { return plain(self) }

@@ -1,10 +1,10 @@
 {
  "crate": "slab",
  "version": "0.4.12",
- "limonite": "0dc80d0",
+ "limonite": "e8c7767",
  "date": "2026-11-29",
  "native": 47,
- "same": 43,
+ "same": 45,
  "hostOnly": 0,
  "differences": [
   {
@@ -12,18 +12,6 @@
    "native": "ok",
    "js": "FAILED",
    "why": "error in the JS output, not a Rust panic: Error: not supported by the JS backend: catch_unwind caught a panic (unwinding needs panic=unwind)"
-  },
-  {
-   "test": "key_of_layout_optimizable",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "error in the JS output, not a Rust panic: Error: taking the address of a reference to a plain value is not supported"
-  },
-  {
-   "test": "key_of_tagged",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "error in the JS output, not a Rust panic: Error: taking the address of a reference to a plain value is not supported"
   },
   {
    "test": "key_of_zst",

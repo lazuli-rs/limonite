@@ -23,9 +23,9 @@ class OffField extends FieldRef {}
 // It is a FieldRef (of the owner's object, `o`, as it is now) to everything that doesn't need its address.
 export class SubField {
   constructor(p, k, at, n) { this.p = p; this.k = k; this.at = at; this.n = n; }
-  get o() { return this.p.$v; }
-  get $v() { return this.p.$v[this.k]; }
-  set $v(x) { this.p.$v[this.k] = x; }
+  get o() { return $arr(this.p); }
+  get $v() { return $arr(this.p)[this.k]; }
+  set $v(x) { $arr(this.p)[this.k] = x; }
 }
 Object.setPrototypeOf(SubField.prototype, FieldRef.prototype);
 // A part of the place `p` points at that is the same JS value as the whole, `o` bytes into it, in a value of `n` bytes:
@@ -33,8 +33,9 @@ Object.setPrototypeOf(SubField.prototype, FieldRef.prototype);
 // It is a Cell to everything that doesn't need its address.
 export class SameAt {
   constructor(p, at, n) { this.p = p; this.at = at; this.n = n; }
-  get $v() { return this.p.$v; }
-  set $v(x) { this.p.$v = x; }
+  // (an owner that is an array is its own pointer, `$arr`; written whole, it is written in place)
+  get $v() { return $arr(this.p); }
+  set $v(x) { if (Array.isArray(this.p) || ArrayBuffer.isView(this.p)) $setArr(this.p, x); else this.p.$v = x; }
 }
 Object.setPrototypeOf(SameAt.prototype, Cell.prototype);
 export class Elem {

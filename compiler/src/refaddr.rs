@@ -238,7 +238,7 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
     // (a pointer made from a reference to an object needs no address to be compared with `==`: rt.js `$peq` tells
     // objects and their elements' pointers apart without one. One made from a reference to a plain value does: its
     // `Copied` refuses to be compared)
-    let (ro, ro_eq) = read_only(body);
+    let (ro, ro_eq) = read_only(cx, body);
     // (made in std's own code, inlined here or not, only what uses an address itself: std's own raw pointers are
     // passed around and stored everywhere, and following them all would change every program's output for nothing)
     let pos = if candidates.iter().any(|c| c.2) || raw_candidates.iter().any(|c| c.2) { positive(cx, body) } else { Default::default() };
@@ -278,6 +278,10 @@ fn agg_assign<'tcx>(out: &mut FxHashMap<(Local, rustc_abi::FieldIdx), Vec<FDef>>
     }
 }
 
+/// core's functions that use a pointer's address: given one, it is used
+fn addr_fn(n: &str) -> bool {
+    matches!(n, "addr" | "expose_provenance" | "offset_from" | "offset_from_unsigned" | "byte_offset_from" | "byte_offset_from_unsigned" | "ptr_offset_from" | "ptr_offset_from_unsigned" | "ptr_guaranteed_cmp" | "cmp" | "partial_cmp" | "lt" | "le" | "gt" | "ge" | "hash" | "max" | "min")
+}
 /// Whether a function is std's own (core, alloc, std, hashbrown)
 fn in_std<'tcx>(cx: &Cx<'tcx>, d: DefId) -> bool { matches!(cx.tcx.crate_name(d.krate).as_str(), "core" | "alloc" | "std" | "hashbrown") }
 /// Raw pointer locals whose address this function itself uses: turned into a number, ordered, `offset_from`, or given
@@ -302,8 +306,7 @@ fn positive<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> FxHashSet<Local> {
         }
         if let TerminatorKind::Call { func, args, .. } = &bl.terminator().kind {
             if let ty::FnDef(d, _) = func.ty(&body.local_decls, tcx).kind() {
-                let n = tcx.item_name(*d);
-                if matches!(n.as_str(), "addr" | "expose_provenance" | "offset_from" | "offset_from_unsigned" | "byte_offset_from" | "byte_offset_from_unsigned" | "ptr_offset_from" | "ptr_offset_from_unsigned" | "ptr_guaranteed_cmp" | "cmp" | "partial_cmp" | "lt" | "le" | "gt" | "ge" | "hash" | "max" | "min") {
+                if addr_fn(tcx.item_name(*d).as_str()) {
                     for a in args { used.extend(whole(&a.node)) }
                 }
             }
@@ -320,11 +323,24 @@ fn positive<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> FxHashSet<Local> {
 /// Raw pointer locals whose address is never used: only read through (`*p`), or cast into other such locals (std's
 /// `transmute_copy` reads a value through a cast pointer that way). A reference made into one needs no address: its
 /// value can be read through a copy of it. And those whose address is used only to be compared with `==` or `!=`.
-fn read_only<'tcx>(body: &Body<'tcx>) -> (FxHashSet<Local>, FxHashSet<Local>) {
+fn read_only<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> (FxHashSet<Local>, FxHashSet<Local>) {
     use mir::visit::{PlaceContext, Visitor};
-    // (local, a cast of it into another local)
-    struct V { bad: FxHashSet<Local>, casts: Vec<(Local, Local)>, eq: FxHashSet<Local> }
-    impl<'tcx> Visitor<'tcx> for V {
+    // (local, a cast of it into another local; and pointers given to std's functions that use no address, which
+    // count as unused for pointers to objects: `copy_nonoverlapping`, `NonNull::new`)
+    struct V<'a, 'tcx> { cx: &'a Cx<'tcx>, body: &'a Body<'tcx>, bad: FxHashSet<Local>, casts: Vec<(Local, Local)>, eq: FxHashSet<Local>, std_args: FxHashSet<Local> }
+    impl<'a, 'tcx> Visitor<'tcx> for V<'a, 'tcx> {
+        fn visit_terminator(&mut self, t: &mir::Terminator<'tcx>, l: mir::Location) {
+            if let TerminatorKind::Call { func, args, destination, .. } = &t.kind {
+                if let ty::FnDef(d, _) = func.ty(&self.body.local_decls, self.cx.tcx).kind() {
+                    if in_std(self.cx, *d) && !addr_fn(self.cx.tcx.item_name(*d).as_str()) {
+                        for a in args { if let Operand::Copy(q) | Operand::Move(q) = &a.node { if q.projection.is_empty() { self.std_args.insert(q.local); continue } } self.visit_operand(&a.node, l) }
+                        self.visit_place(destination, PlaceContext::MutatingUse(mir::visit::MutatingUseContext::Call), l);
+                        return
+                    }
+                }
+            }
+            self.super_terminator(t, l)
+        }
         fn visit_assign(&mut self, p: &mir::Place<'tcx>, r: &Rvalue<'tcx>, l: mir::Location) {
             if let (true, Rvalue::Cast(CastKind::PtrToPtr, Operand::Copy(q) | Operand::Move(q), _)) = (p.projection.is_empty(), r) {
                 if q.projection.is_empty() { self.casts.push((q.local, p.local)); return }
@@ -344,7 +360,7 @@ fn read_only<'tcx>(body: &Body<'tcx>) -> (FxHashSet<Local>, FxHashSet<Local>) {
             if !read_through && !defined { self.bad.insert(p.local); }
         }
     }
-    let mut v = V { bad: Default::default(), casts: vec![], eq: Default::default() };
+    let mut v = V { cx, body, bad: Default::default(), casts: vec![], eq: Default::default(), std_args: Default::default() };
     v.visit_body(body);
     // (the return place leaves the function, though no statement uses it)
     v.bad.insert(mir::RETURN_PLACE);
@@ -356,7 +372,7 @@ fn read_only<'tcx>(body: &Body<'tcx>) -> (FxHashSet<Local>, FxHashSet<Local>) {
     };
     let mut eq_ok = v.bad.clone();
     close(&mut eq_ok);
-    let mut strict: FxHashSet<Local> = v.bad.iter().chain(v.eq.iter()).copied().collect();
+    let mut strict: FxHashSet<Local> = v.bad.iter().chain(v.eq.iter()).chain(v.std_args.iter()).copied().collect();
     close(&mut strict);
     let all = || (0..body.local_decls.len()).map(Local::from_usize);
     (all().filter(|l| !strict.contains(l)).collect(), all().filter(|l| !eq_ok.contains(l)).collect())
