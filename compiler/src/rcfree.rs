@@ -93,6 +93,8 @@ pub struct Facts<'tcx> {
     /// some function has a `&mut`/`*mut` to a TypeId held in place, so TypeIds may be written in place and can't be
     /// shared (cg.rs `type_id_writes`)
     pub type_id_written: bool,
+    /// references to plain values whose address is needed (refaddr.rs)
+    pub refs: crate::refaddr::Facts<'tcx>,
     /// DefId -> in alloc::rcs::rc; ADT DefId -> 1 Rc/Weak/UniqueRc(Uninit), 2 RcInner, 3 Global, 0 other
     in_rc: FxHashMap<DefId, bool>,
     adt: FxHashMap<DefId, u8>,
@@ -102,6 +104,7 @@ impl<'tcx> Facts<'tcx> {
     pub fn merge(&mut self, o: Facts<'tcx>) {
         if self.off.is_none() { self.off = o.off }
         self.type_id_written |= o.type_id_written;
+        self.refs.merge(o.refs);
         self.seen.extend(o.seen); self.observed.extend(o.observed); self.ties.extend(o.ties);
         for (t, p) in o.raw_sources { let e = self.raw_sources.entry(t).or_insert(p); *e &= p }
         self.raw_targets.extend(o.raw_targets);

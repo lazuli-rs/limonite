@@ -55,6 +55,8 @@ pub struct Cx<'tcx> {
     pub discover: bool,
     /// TypeIds are shared, one array per type, copies included: no function writes one in place (module.rs `compile`)
     pub share_type_ids: bool,
+    /// what this pass's functions show about references to plain values whose address is needed (refaddr.rs)
+    pub ref_facts: RefCell<crate::refaddr::Facts<'tcx>>,
     pub dm_trace: RefCell<Option<Vec<Ty<'tcx>>>>,
     /// the `Result`s whose kind is being decided (rep.rs, `err_kind`), and whether that came back to them
     pub deciding: RefCell<Vec<(Ty<'tcx>, bool)>>,
@@ -64,7 +66,7 @@ impl<'tcx> Cx<'tcx> {
     pub fn new(tcx: TyCtxt<'tcx>) -> Self {
         Cx { tcx, env: ty::TypingEnv::fully_monomorphized(), kinds: Default::default(), hoisted: Default::default(), statics: Default::default(), defs: Default::default(), thread_locals: Default::default(), split64: Default::default(), names: Default::default(), fns: Default::default(), queue: Default::default(),
             classes: Default::default(), methods: Default::default(), method_names: Default::default(), vtables: Default::default(), zombies: Default::default(), fmt: Default::default(), voids: Default::default(), loc_ty: Default::default(), imports: Default::default(), inits: Default::default(),
-            rc_free: Default::default(), rc_dyn: Default::default(), rc_facts: Default::default(), discover: false, share_type_ids: false, dm_trace: Default::default(), deciding: Default::default(),
+            rc_free: Default::default(), rc_dyn: Default::default(), rc_facts: Default::default(), discover: false, share_type_ids: false, ref_facts: Default::default(), dm_trace: Default::default(), deciding: Default::default(),
             locs: Default::default(), source_map: std::env::var_os("JS_SOURCE_MAP").is_some() }
     }
     /// (source maps) a location's number, for its marker (`JS_SOURCE_MAP`: module.rs writes the table, bin/limonite.mjs
@@ -1515,6 +1517,7 @@ pub fn function<'tcx>(cx: &Cx<'tcx>, inst: Instance<'tcx>, name: &str) -> R<Out>
     let body: Body<'tcx> = inst.instantiate_mir_and_normalize_erasing_regions(tcx, cx.env, ty::EarlyBinder::bind(tcx, body.clone()));
     crate::rcfree::scan(cx, inst, &body);
     if body.local_decls.iter().any(|d| cx.type_id_writes(d.ty)) { cx.rc_facts.borrow_mut().type_id_written = true }
+    crate::refaddr::scan(cx, inst, &body);
     let nl = body.local_decls.len();
     // JS_MIR=<part of a name>: print the MIR this backend is given for matching functions
     if std::env::var("JS_MIR").is_ok_and(|n| name.contains(n.as_str())) {

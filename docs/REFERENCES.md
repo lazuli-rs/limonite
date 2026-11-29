@@ -101,9 +101,23 @@ the full survey and Lazuli's checks.
    function, in a recursive one; `ptr::eq` of two references that came different ways to one place; a reference
    through a function pointer and a `dyn` method (must keep failing loudly, with the message checked); and a program
    with no such address (its output must not change).
-2. **Facts.** The discover pass records seeds and edges per instance. No change to the output yet; a `JS_REF_REPORT`
-   switch prints the decisions, for review on the tests and on Lazuli (which should have none).
-3. **Locals in pointer form within one function**, replacing `addr_of`'s side variables with the general rule. The
+2. **Facts** (done 2026-11-28: compiler/src/refaddr.rs). Each pass's functions record seeds, edges, untracked
+   locals and escaping functions; `JS_REF_REPORT=1` prints the decision after the discover pass. The output is
+   unchanged. What it showed:
+   * the targets are found as designed: slab's `Index::index` return and `key_of`'s parameter, once_cell's `set`
+     and `holds` (for `u32` and `&str`), and each call shape; the fn pointer and `dyn` cases come out "can't";
+   * **`Option<&T>` has to be followed too.** `slab.get(3).unwrap()` and `v.iter().max()` pass the reference inside
+     an `Option`, which this step counts as memory, so they come out "can't". `Option<&T>` is how std hands out
+     references (`get`, `find`, `max`, an iterator's `next`), and it can hold a pointer form as well (null or a
+     pointer): locals of type `Option<&T>` become nodes like references, with `Some(r)` and reading the payload as
+     edges. Step 3 starts with it.
+   * **std takes such addresses itself** (`<T as SliceContains>::slice_contains` casts its `&T`), so a program that
+     takes none of its own can still see a few call sites change: `tests/refvalues.rs` reports that one. The
+     measurements below decide whether that costs anything.
+   * Lazuli: the counter and TodoMVC report only `slice_contains`; signals-js reports 6 seeds in its dev exports
+     (DevTools support), reaching 144 functions, 15 of them "can't" (closures called through vtables), which
+     fail loudly today if those addresses are compared.
+3. **`Option<&T>` as a node, then locals in pointer form within one function**, replacing `addr_of`'s side variables with the general rule. The
    single-function cases pass; the rest is unchanged.
 4. **Signatures and call sites**: pointer-form parameters and returns, and the adaptation at each call. slab's and
    once_cell's tests pass.

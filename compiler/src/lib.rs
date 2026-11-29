@@ -39,6 +39,7 @@ pub mod overlay;
 pub mod pairs;
 mod fields64;
 pub mod rcfree;
+pub mod refaddr;
 pub mod rep;
 pub mod shims;
 pub mod split;

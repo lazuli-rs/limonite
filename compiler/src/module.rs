@@ -501,6 +501,13 @@ pub fn compile<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crate::
         return out;
     }
     let (_, mut facts) = compile_pass(tcx, main, exported, runtime, None, true, None, false);
+    // references to plain values whose address is needed (refaddr.rs; docs/REFERENCES.md): decided, and reported,
+    // but not used yet
+    if std::env::var_os("JS_REF_REPORT").is_some() {
+        let cx = Cx::new(tcx);
+        let d = crate::refaddr::decide(&cx, &facts.refs);
+        crate::refaddr::report(&cx, &facts.refs, &d);
+    }
     let mut free = rcfree::eligible(tcx, &facts, None);
     // TypeIds shared, one array per type, when no function the program has can write one in place (rep.rs
     // `type_id_writes`); a pass that finds one after all is done again without (its own functions are scanned too)
@@ -586,7 +593,7 @@ fn compile_pass<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crate:
         funs.push((name, out));
         if funs.len() > 200000 { tcx.dcx().fatal("too many functions (over 200,000: a runaway?)") }
     }
-    if discover { return ((String::new(), String::new()), cx.rc_facts.take()) }
+    if discover { return ((String::new(), String::new()), { let mut f = cx.rc_facts.take(); f.refs = cx.ref_facts.take(); f }) }
     {
         let local: HashSet<String> = cx.fns.borrow().iter().filter(|(i, _)| i.def_id().is_local() && !tcx.is_closure_like(i.def_id())).map(|x| x.1.clone()).collect();
         let mut other: HashMap<String, usize> = HashMap::new();
@@ -928,5 +935,5 @@ fn compile_pass<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crate:
         for (f, t) in &chunk_out { o += t; index.push(format!("{}:{}", tree::escape(f), t.len())) }
         o += &format!("\n//limonite:chunks {{{}}}\n", index.join(","));
     }
-    ((o, dts), cx.rc_facts.take())
+    ((o, dts), { let mut f = cx.rc_facts.take(); f.refs = cx.ref_facts.take(); f })
 }
