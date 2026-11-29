@@ -17,15 +17,11 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
 * **The address of an object that is an array's element, against the array's start** (`pending/objaddr.rs`): a
   silent wrong answer. A reference to a struct or tuple element is the object itself, which doesn't know where it
   sits, so `&v[1] as *const T as usize - v.as_ptr() as usize` is garbage instead of `size_of::<T>()`. slab's `key_of`
-  over a struct type would hit it. Probably the same fix as for plain values (docs/REFERENCES.md): a pointer beside
-  the references whose address is used.
+  over a struct type would hit it (2 survey tests). Probably the same fix as for plain values (docs/REFERENCES.md,
+  built): a pointer beside the references whose address is used.
 
 * **`Box<String>::clone()`** compiles to `undefined.$v = $owned(..)` and throws (`Box::new(String::from("hi")).clone()`).
 
-* **The address of a reference to a plain value** that arrived as an argument or return value (3 survey tests: slab's
-  `key_of`, once_cell's `OnceRef`): such references are the value itself, and taking their address is refused.
-  docs/REFERENCES.md is the design: pointer form only for the references whose address is needed, decided for the
-  whole program from the discover pass, across calls. Next after 0.1.2.
 * **Unwinding.** `catch_unwind` (48 survey tests) needs `panic = unwind`. Decide between rewriting those tests to run
   under abort (docs/TEST-CORPUS.md) and supporting unwinding.
 * **Text before a formatting error:** when a `Display` returns `Err`, `write!` returns the Err, but the text written
@@ -53,8 +49,8 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
   values too: a change to port's types, so Lazuli's), rt.js, capture-free closures.
 * **TypeIds shared only program-wide:** a program that never writes a TypeId in place (no `&mut`/`*mut` to one in
   any function: rep.rs `type_id_writes`) shares one array per type, which made Lazuli's store writes 20% faster; one
-  that does (a `HashMap<TypeId, _>`, `mem::swap` of TypeIds) copies them all. Knowing it per place instead, the
-  address-of-a-reference analysis above, would share them in those programs too.
+  that does (a `HashMap<TypeId, _>`, `mem::swap` of TypeIds) copies them all. Knowing it per place instead, with the
+  facts of the references work (docs/REFERENCES.md, "What it opens"), would share them in those programs too.
 * **Slow spots:** `u128` (BigInt: ppv-lite86), num-bigint, ryu; a size regression of about 900 bytes per program from
   `Vec::retain` through `$copy`; the `words` benchmark (91 ms → 128 ms).
 

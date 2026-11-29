@@ -1,7 +1,8 @@
 # References to plain values whose address is needed
 
-Status: design, 2026-11-28. Nothing here is built yet. ROADMAP.md lists it under Correctness, as "the address of a
-reference to a plain value".
+Status: built, 2026-11-28 (steps 1–6 below). What it leaves: references stored in memory ("Left out"), zero-sized
+values, and fields reached through a pointer or an index, which wait on objects' addresses (step 4; ROADMAP.md,
+`pending/objaddr.rs`). `JS_REF_ADDR=0` turns it off; `JS_REF_REPORT=1` prints the plan.
 
 ## The problem
 
@@ -148,9 +149,13 @@ the full survey and Lazuli's checks.
      a constant, the indexing overlays; not a field reached through a pointer or an index, which stays refused
      loudly. slab's tests are back to that; once_cell's `once_ref_set` passes. Fixing objects' addresses (next) is
      what slab needs.
-5. **Escaping instances** keep value form, with the loud failure inside them tested.
-6. Narrow the entries in survey/expected.toml to what's left (`key_of_zst`; the survey's `--strict` report says what
-   is stale), and remove the ROADMAP item.
+5. **Escaping instances** keep value form, with the loud failure inside them tested (done 2026-11-28, with step 4:
+   refaddr.rs `escapes`). An instance reached by a fn pointer or a closure, a `dyn` method, an export, an overlay or
+   a JS import keeps value form for its parameters and return, and an address taken from them is refused as before:
+   `pending/loud/refaddr_fnptr.rs` and `refaddr_dyn.rs` check that it stays loud.
+6. **The survey's entries** (done 2026-11-28): once_cell's `once_ref_set` entry is gone; slab's is split into
+   `key_of_zst` (zero-sized values, which stay) and `key_of_layout_optimizable`/`key_of_tagged`, whose reason is now
+   objects' addresses (step 4). The ROADMAP item is removed; objects' addresses have their own.
 
 ## Risks
 
