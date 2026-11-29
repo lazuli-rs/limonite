@@ -754,7 +754,8 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             self.cur.push(S::Assign(pl.e.clone(), call(f, vec![pl.e, v])));
             return Ok(());
         }
-        if matches!(pl.e, E::Call(..)) { self.cur.push(S::Expr(call("$setArr", vec![unarr(pl.e), v]))); return Ok(()) }
+        // (a place that is a call or a new view, a byte union's array field `new Float64Array(w.buffer, ..)`: written in place)
+        if matches!(pl.e, E::Call(..) | E::New(..)) { self.cur.push(S::Expr(call("$setArr", vec![unarr(pl.e), v]))); return Ok(()) }
         self.cur.push(S::Assign(pl.e, v));
         Ok(())
     }

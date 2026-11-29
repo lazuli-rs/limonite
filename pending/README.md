@@ -25,8 +25,9 @@ Each was written from its row of docs/TORTURE.md, Miri-clean on i686, and is unc
 * **Pointers through map_addr.** `t24_tagged_ptrs`: a field write through a `map_addr`'d pointer is lost (**silent**),
   a tagged element pointer untagged later can't be read, `offset_from` after `map_addr`, `NonNull::addr`/`map_addr`
   refused.
-* **Unions and transmutes.** `t08_unions`: a whole-array write to a union field emits invalid JS, a union with a
-  struct member loses punning (**silent**), a u128 union fails, an f32 signaling NaN in a union is quieted.
+* **Unions and transmutes.** `t08_unions`: a union with a struct member keeps each member apart, so punning through it
+  is lost (**silent**; a byte union with struct members, read and written through their byte layouts, would fix it,
+  writes to a member's fields included); an f32 signaling NaN in a union is quieted.
   `t09_nullable_niches`, `t10_nested_options` (**silent**: `[Option<Option<Tri>>; 3]` as bytes), `t13_numeric_enums`
   (now refused, loudly, where it uses a `#[repr(u64)]` enum with a discriminant wider than 32 bits, `loud/enumwide.rs`;
   what came before it agrees), `t11_option_slices`
@@ -38,4 +39,4 @@ Each was written from its row of docs/TORTURE.md, Miri-clean on i686, and is unc
   differ, neither of which std promises.
 
 Fixed by these tests: BTreeMap's mutable iterators (`t28`), `ptr::read` of an element (A6), one type with two
-instances of a generic trait sharing a vtable (`t21`), NaN constants' sign and payload (`t17`), `{}` of a `&mut` to a number printing `[object Object]` (`t04`), unsigned-repr enums in signed arrays, 64- and 128-bit-repr enums' casts, arrays of structs as bytes, `read_unaligned` of a struct (`tests/enumrepr.rs`), `realloc` of a block of structs, a sort over an `alloc`ed `[u64]`, `NonNull::dangling()` in a generic fn (`t01`, `tests/rawblocks.rs`), a whole local written through a pointer (`tests/wholewrite.rs`), `swap` on a `[[u8; 4]]` view of `[u32]` (`t07`), a String's pointer after `reserve` (`t37`), an f64 printed as a tie between two 17-digit decimals (`tests/fmtfloattie.rs`).
+instances of a generic trait sharing a vtable (`t21`), NaN constants' sign and payload (`t17`), `{}` of a `&mut` to a number printing `[object Object]` (`t04`), unsigned-repr enums in signed arrays, 64- and 128-bit-repr enums' casts, arrays of structs as bytes, `read_unaligned` of a struct (`tests/enumrepr.rs`), `realloc` of a block of structs, a sort over an `alloc`ed `[u64]`, `NonNull::dangling()` in a generic fn (`t01`, `tests/rawblocks.rs`), a whole local written through a pointer (`tests/wholewrite.rs`), `swap` on a `[[u8; 4]]` view of `[u32]` (`t07`), a String's pointer after `reserve` (`t37`), an f64 printed as a tie between two 17-digit decimals (`tests/fmtfloattie.rs`), a byte union's array member written whole and a u128 member built (`tests/byteunions.rs`).

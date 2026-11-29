@@ -238,7 +238,9 @@ export const $oneMut = (p, C) => (p instanceof Elem || p instanceof Addr || p in
 export function $cat(C, n, parts) { const r = new C(n); let o = 0; for (const p of parts) { if (typeof p === "object" && p !== null && "length" in p) { r.set(p, o); o += p.length; } else r[o++] = p; } return r; }
 // a union of numbers, as its bytes, with one field written
 // (small arrays go through the scratch buffer: a view onto a fresh array's buffer costs V8 far more than the copy)
-export function $unionOf(n, C, v) { const r = new Uint8Array(n); if (ArrayBuffer.isView(v)) putBytes(r, v); else if (C === Float32Array || C === Float64Array) new C(r.buffer, 0, 1)[0] = v; else { scratch[setter.get(C)](0, v, true); for (let j = 0; j < C.BYTES_PER_ELEMENT; j++) r[j] = scratchBytes[j]; } return r; }
+export function $unionOf(n, C, v) { const r = new Uint8Array(n); if (ArrayBuffer.isView(v)) putBytes(r, v);
+  // (a 128-bit integer: its 16 bytes, little-endian)
+  else if (typeof v === "bigint" && !setter.has(C)) { let x = BigInt.asUintN(128, v); for (let j = 0; j < 16 && j < n; j++) { r[j] = Number(x & 255n); x >>= 8n; } } else if (C === Float32Array || C === Float64Array) new C(r.buffer, 0, 1)[0] = v; else { scratch[setter.get(C)](0, v, true); for (let j = 0; j < C.BYTES_PER_ELEMENT; j++) r[j] = scratchBytes[j]; } return r; }
 export const $oneOf = (p, C) => (p instanceof Elem || p instanceof Addr || p instanceof BlkPtr ? $ptrArr(p, 1) : C === Array ? [p.$v] : C.of(p.$v));
 export function $ptrArr(p, n, ro) {
   if (p instanceof Addr) return p;
