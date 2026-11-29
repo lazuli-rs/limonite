@@ -39,11 +39,11 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
 ## Size and speed
 
 * **Smaller output.** `docs/agents/COMPILER-SIZE.md` is the brief and `COMPILER-SIZE.log.md` the rounds so far: the
-  Lazuli counter is 38.0 KB brotli where Solid's own is 12.3 KB. Round 1 (enums as plain JS values, rep.rs `EnumAny`)
-  saved 0.4%. Next, by expected size: structured control flow (1,077 labelled blocks in the counter; never from
-  anything named `structurizer`: LGPL), panic sites (58, 7.5 KB), port's JS handles as values the backend can trust to
-  be non-null objects (then `Option<Array|Map|..>` and Lazuli's `Disposal` become plain values too: a change to port's
-  types, so Lazuli's), rt.js, capture-free closures.
+  Lazuli counter is 36.7 KB brotli where Solid's own is 12.3 KB. Round 1 (enums as plain JS values) saved 0.4%, round 2
+  (structured control flow: `&&`/`||` from chained tests, 449 labelled blocks down to 79) 2.7%. Next, by expected size:
+  panic sites (58, 6.8 KB), temporaries copied into named variables (about 100 in the counter), port's JS handles as
+  values the backend can trust to be non-null objects (then `Option<Array|Map|..>` and Lazuli's `Disposal` become plain
+  values too: a change to port's types, so Lazuli's), rt.js, capture-free closures.
 * **TypeIds that compare with `===`:** every TypeId is an array of four address objects compared word by word
   (`$tidEq`), and port's `value_to_js` compares a value's with up to 15. Sharing one array per type made Lazuli's
   store writes about 15% faster, but it isn't safe: `mem::swap` and writes through a `&mut TypeId` change a TypeId's

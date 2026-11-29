@@ -1,8 +1,8 @@
 {
  "crate": "semver",
  "version": "1.0.28",
- "limonite": "6849d47",
- "date": "2026-11-28",
+ "limonite": "0dc80d0",
+ "date": "2026-11-29",
  "native": 34,
  "same": 34,
  "hostOnly": 0,

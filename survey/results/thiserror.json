@@ -1,8 +1,8 @@
 {
  "crate": "thiserror",
  "version": "2.0.21",
- "limonite": "6849d47",
- "date": "2026-11-28",
+ "limonite": "0dc80d0",
+ "date": "2026-11-29",
  "native": 56,
  "same": 56,
  "hostOnly": 0,

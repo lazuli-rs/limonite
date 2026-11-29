@@ -1,8 +1,8 @@
 {
  "crate": "tinyvec",
  "version": "1.13.3",
- "limonite": "6849d47",
- "date": "2026-11-28",
+ "limonite": "0dc80d0",
+ "date": "2026-11-29",
  "native": 19,
  "same": 19,
  "hostOnly": 0,

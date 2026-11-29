@@ -1,8 +1,8 @@
 {
  "crate": "miniz_oxide",
  "version": "0.8.9",
- "limonite": "6849d47",
- "date": "2026-11-28",
+ "limonite": "0dc80d0",
+ "date": "2026-11-29",
  "native": 29,
  "same": 29,
  "hostOnly": 0,

@@ -1,8 +1,8 @@
 {
  "crate": "arrayvec",
  "version": "0.7.8",
- "limonite": "6849d47",
- "date": "2026-11-28",
+ "limonite": "0dc80d0",
+ "date": "2026-11-29",
  "native": 52,
  "same": 49,
  "hostOnly": 0,
