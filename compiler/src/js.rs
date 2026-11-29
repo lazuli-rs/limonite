@@ -671,6 +671,58 @@ fn diamonds(f: &mut Func) -> bool {
     }
     changed
 }
+/// `JS_LABELS=1`: leave out the passes that rebuild `&&`/`||` and sink shared statements (shortcircuit, sink), and
+/// tree.rs's `else` for a break out of a block: the output of before, with more labelled blocks
+pub fn labels() -> bool { static N: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *N.get_or_init(|| std::env::var_os("JS_LABELS").is_some()) }
+/// A test whose block does nothing else, reached only from another test, joins it: `if (a) { if (b) X else C } else C`
+/// is `if (a && b) X else C`. `b` is still only evaluated when `a` holds. Without this, the structure needs a labelled
+/// block and a break for the shared `C`.
+fn shortcircuit(f: &mut Func) -> bool {
+    let p = preds(f);
+    let mut ch = false;
+    // a test alone in its block, with one way in (counts only fall as blocks join, so `p` stays safe to use)
+    let alone = |f: &Func, k: usize, a: usize| -> Option<(E, usize, usize)> {
+        if k == 0 || k == a || p[k].len() != 1 || !f.blocks[k].s.is_empty() { return None }
+        match &f.blocks[k].t { T::If(c, x, y) if x != y && *x != k && *y != k => Some((c.clone(), *x, *y)), _ => None }
+    };
+    for a in 0..f.blocks.len() {
+        if a != 0 && p[a].is_empty() { continue }
+        loop {
+            let T::If(c, t, e) = &f.blocks[a].t else { break };
+            let (c, t, e) = (c.clone(), *t, *e);
+            if t == e { break }
+            let (new, gone) = if let Some((d, x, y)) = alone(f, t, a).filter(|(_, x, y)| *x == e || *y == e) {
+                (if y == e { T::If(bin("&&", c, d), x, e) } else { T::If(bin("&&", c, not(d)), y, e) }, t)
+            } else if let Some((d, x, y)) = alone(f, e, a).filter(|(_, x, y)| *x == t || *y == t) {
+                (if x == t { T::If(bin("||", c, d), t, y) } else { T::If(bin("||", c, not(d)), t, x) }, e)
+            } else { break };
+            f.blocks[a].t = new;
+            if let Some(x) = f.blocks[a].t.expr_mut() { simp_all(x) }
+            f.blocks[gone] = Blk { s: vec![], t: T::Unreachable };
+            ch = true;
+        }
+    }
+    ch
+}
+/// Statements that every way into a block ends with move into the block: `if (c) { a; x = y } else { x = y }` is
+/// `if (c) { a } x = y`, and the empty branch it leaves needs no label to skip what the other one does.
+fn sink(f: &mut Func) -> bool {
+    let p = preds(f);
+    let mut ch = false;
+    for m in 1..f.blocks.len() {
+        let ps = &p[m];
+        if ps.len() < 2 || !ps.iter().all(|&q| q != m && matches!(f.blocks[q].t, T::Goto(g) if g == m)) { continue }
+        loop {
+            let Some(last) = f.blocks[ps[0]].s.last().cloned() else { break };
+            if matches!(last, S::Let(..)) || matches!(&last, S::Expr(e) if is_marker_e(e)) { break }
+            if !ps.iter().all(|&q| f.blocks[q].s.last() == Some(&last)) { break }
+            for &q in ps { f.blocks[q].s.pop(); }
+            f.blocks[m].s.insert(0, last);
+            ch = true;
+        }
+    }
+    ch
+}
 pub fn size(e: &E) -> usize { 1 + e.kids().iter().map(|k| size(k)).sum::<usize>() }
 
 /// Live-in variables per block, as bitsets (64 variables a word).
@@ -1594,6 +1646,11 @@ pub fn optimize(f: &mut Func) {
         if !skip("tail_test") { ch |= tail_test(f, &mut budget) }
         if !skip("uncell") { ch |= uncell(f) }
         if !skip("reuse_err") { ch |= reuse_err(f) }
+        // once the rest has nothing left to do: these change the graph's shape, which thread and tail_test look for
+        if !ch && !labels() {
+            if !skip("sink") { ch |= sink(f) }
+            if !skip("shortcircuit") { ch |= shortcircuit(f) }
+        }
         // drop checks that can never fire, and repeated identical checks
         for bl in f.blocks.iter_mut() {
             let n = bl.s.len();

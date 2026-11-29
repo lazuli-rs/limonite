@@ -169,7 +169,13 @@ impl St<'_> {
         }
     }
     fn branch(&self, x: usize, y: usize, out: &mut Vec<S>) {
-        if self.num[y] <= self.num[x] { out.push(S::Continue(y)) } else if self.merge[y] { out.push(S::Break(y)) } else { self.tree(y, out) }
+        if self.num[y] <= self.num[x] { out.push(S::Continue(y)) }
+        // a shared block that only returns a small value: the return itself, rather than a break to it
+        else if self.merge[y] && !labels() && self.f.blocks[y].s.is_empty() && matches!(&self.f.blocks[y].t, T::Return(r) if r.as_ref().is_none_or(|e| size(e) <= 3 && !fx(e).writes)) {
+            let T::Return(r) = &self.f.blocks[y].t else { unreachable!() };
+            out.push(S::Return(r.clone()))
+        }
+        else if self.merge[y] { out.push(S::Break(y)) } else { self.tree(y, out) }
     }
 }
 
@@ -222,11 +228,31 @@ fn ends(s: &[S]) -> bool {
 fn drop_tail(v: &mut Vec<S>, fall: &[S]) -> bool {
     let mut ch = false;
     if let Some(l) = v.last() { if fall.contains(l) { v.pop(); ch = true } }
+    // if (c) { a; break L } rest, where what comes after the list is `break L`:  if (c) { a } else { rest }. Also when
+    // `a` never ends normally but breaks to L inside: as the else's other arm, it is last, and those breaks can go.
+    let to_fall = |j: &S| matches!(j, S::Break(_)) && fall.contains(j);
+    // (only when that removes them all: tidy puts an `a` that ends back before `rest`)
+    let leaves = |s: &S| matches!(s, S::If(_, a, d) if d.is_empty() && (a.last().is_some_and(to_fall) || ends(a) && any(a, &mut |x| to_fall(x)) && { let mut t = a.clone(); drop_tail(&mut t, fall); !any(&t, &mut |x| to_fall(x)) }));
+    if !labels() { if let Some(i) = (0..v.len().saturating_sub(1)).find(|&i| leaves(&v[i])) {
+        let rest: Vec<S> = v.drain(i + 1..).collect();
+        if let S::If(_, a, d) = &mut v[i] { if a.last().is_some_and(to_fall) { a.pop(); } *d = rest }
+        ch = true;
+    } }
     match v.last_mut() {
         Some(S::If(_, a, d)) => { ch |= drop_tail(a, fall); ch |= drop_tail(d, fall) }
         Some(S::Block(l, x)) => { let mut f2 = fall.to_vec(); f2.push(S::Break(*l)); ch |= drop_tail(x, &f2) }
         Some(S::Switch(_, c, d)) => { for x in c { ch |= drop_tail(&mut x.1, fall) } if let Some(d) = d { ch |= drop_tail(d, fall) } }
+        // a loop last in the list: leaving it goes where `break L` would, so `break L` inside it can be its own break
+        Some(S::Loop(l, x) | S::While(l, _, x)) if !labels() => { let l = *l; for j in fall { if let S::Break(k) = j { ch |= retarget(x, *k, l) } } }
         _ => {}
+    }
+    ch
+}
+fn retarget(v: &mut [S], from: usize, to: usize) -> bool {
+    let mut ch = false;
+    for s in v.iter_mut() {
+        if *s == S::Break(from) { *s = S::Break(to); ch = true }
+        for l in lists_mut(s) { ch |= retarget(l, from, to) }
     }
     ch
 }
