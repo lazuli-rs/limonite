@@ -325,7 +325,9 @@ MIR with inlining on and measured per element **[V]** ([checks.rs](evidence/benc
   collector, so dropping a `Vec<Point>` can compile to nothing. A drop is observable if it reaches a user `Drop` impl, an `Rc`
   or `Arc` count, a lock or borrow guard, or a pooled byte block.
 * **Shrunk:** panic messages and locations. Locations live in one table that can be stripped. Panic paths must not pull in
-  `core::fmt` unless the program formats anyway.
+  `core::fmt` unless the program formats anyway. Built: rustc's own `-Zlocation-detail=none` (or `=line`, `=file`, ...,
+  passed in `LIMONITE_RUSTFLAGS`) leaves the locations out as the native build does: a panic prints `<redacted>:0:0`
+  and `Location::caller()` says so. About 2% of a Lazuli app, brotli (docs/agents/COMPILER-SIZE.log.md, round 3).
 * **No unchecked mode.** Outside `unsafe`, JS already prevents memory corruption, except in pooled byte arenas (3.6), where
   a missing bounds check would let one string read another's bytes. That is a leak like Heartbleed, so checks on arena
   blocks are security-relevant, and arena blocks are zeroed on reuse.

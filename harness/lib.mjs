@@ -13,12 +13,15 @@ const run = (cmd, args, opts = {}) => {
   return { code: r.status, out: r.stdout ?? "", err: r.stderr ?? "", timedOut: r.error?.code === "ETIMEDOUT" };
 };
 
+// a `// rustc-flags: <flags>` line in a program: more flags for rustc, for both builds (as -Zlocation-detail)
+const flagsOf = (src) => (fs.readFileSync(src, "utf8").match(/^\/\/ rustc-flags: (.+)$/m)?.[1] ?? "").split(" ").filter(Boolean);
+
 // LLVM, wasm32-wasip1: the oracle. 32-bit usize like our target.
 export function oracle(src) {
   const wasm = path.join(ROOT, "build/oracle", path.relative(ROOT, src).replaceAll("/", "_").replace(/\.rs$/, ".wasm"));
   fs.mkdirSync(path.dirname(wasm), { recursive: true });
   if (!fs.existsSync(wasm) || fs.statSync(wasm).mtimeMs < fs.statSync(src).mtimeMs) {
-    const c = run("rustc", [TC, "--target", "wasm32-wasip1", "--edition", "2024", "-O", "-Cstrip=symbols", "-Awarnings", src, "-o", wasm]);
+    const c = run("rustc", [TC, "--target", "wasm32-wasip1", "--edition", "2024", "-O", "-Cstrip=symbols", "-Awarnings", ...flagsOf(src), src, "-o", wasm]);
     if (c.code !== 0) return { kind: "compile", err: c.err };
   }
   const script = `import{WASI}from"node:wasi";import fs from"node:fs";const w=new WASI({version:"preview1",args:["p"],returnOnExit:true});
@@ -33,7 +36,7 @@ export function compileJs(src, out, extra = []) {
   fs.rmSync(out, { force: true });
   const c = run("rustc", [TC, `-Zcodegen-backend=${BACKEND}`, "--sysroot", SYSROOT, "--target", "wasm32-unknown-unknown",
     "--edition", "2024", "-Copt-level=3", "-Cpanic=abort", "-Zub-checks=no", "-Zinline-mir-threshold=100", "-Zinline-mir-hint-threshold=300",
-    "-Awarnings", path.relative(ROOT, src), "-o", out.replace(/\.js$/, ".wasm"), ...extra], { cwd: ROOT, env: { ...process.env, RUSTC_ICE: "0" }, timeout: 120000 });
+    "-Awarnings", ...flagsOf(src), path.relative(ROOT, src), "-o", out.replace(/\.js$/, ".wasm"), ...extra], { cwd: ROOT, env: { ...process.env, RUSTC_ICE: "0" }, timeout: 120000 });
   if (c.code !== 0 || !fs.existsSync(out)) return { kind: "compile", err: c.err || "no output file" };
   // the backend embeds rt.js when it is built; use the current file, so a runtime change cannot go untested
   fs.copyFileSync(path.join(ROOT, "runtime/rt.js"), path.join(path.dirname(out), "rt.js"));

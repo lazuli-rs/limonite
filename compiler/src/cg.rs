@@ -459,13 +459,17 @@ impl<'a, 'tcx> F<'a, 'tcx> {
     pub fn local(&self, l: Local) -> E {
         match self.loc[l.as_usize()] { None => E::Undef, Some(v) => if self.f.vars[v].cell { mem(E::Var(v), "$v") } else { E::Var(v) } }
     }
+    /// The source location a call passes (`file:line:column`, as `Location` prints), or the caller's
+    /// (`#[track_caller]`). `-Zlocation-detail` leaves out what rustc leaves out: `<redacted>` for the file, 0 for a
+    /// line or column (rustc's caller_location), so a build that asks for it prints what its native build prints.
     pub fn loc_str(&self, si: SourceInfo) -> E {
         let tcx = self.cx.tcx;
+        let d = tcx.sess.opts.unstable_opts.location_detail;
         let mk = |span: Span| {
             let top = span.ctxt().outer_expn().expansion_cause().unwrap_or(span);
             let l = tcx.sess.source_map().lookup_char_pos(top.lo());
-            let name = l.file.name.prefer_remapped_unconditionally().to_string();
-            E::Str(format!("{}:{}:{}", name, l.line, l.col.0 + 1))
+            let name = if d.file { l.file.name.prefer_remapped_unconditionally().to_string() } else { "<redacted>".into() };
+            E::Str(format!("{}:{}:{}", name, if d.line { l.line } else { 0 }, if d.column { l.col.0 + 1 } else { 0 }))
         };
         self.body.caller_location_span(si, self.caller.map(E::Var), tcx, mk)
     }
