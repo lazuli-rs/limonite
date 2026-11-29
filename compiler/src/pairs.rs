@@ -28,12 +28,31 @@ fn ty(e: &E, vars: &[VarInfo]) -> Option<bool> {
             _ => None,
         },
         E::Mem(_, n) => BIG.with(|b| b.borrow().get(n).copied()),
-        // one 64-bit operand makes it 64-bit, unless the other is wider: `(y << 64) | x` is a u128
-        E::Bin("&" | "|" | "^", x, y) => if wide(x, vars) || wide(y, vars) { None } else { ty(x, vars).or_else(|| ty(y, vars)) },
+        // 64-bit when both operands are known to fit 64 bits, with one signedness: in Rust both have the operation's
+        // type, but a widening cast (`v as i128`) is no code in JS, so a 64-bit variable can be an operand of a 128-bit
+        // operation whose other operand is wider (`(f as i128) ^ (v as i128)`, found by fuzz/run.mjs). Two such values
+        // combined with &, | or ^ still fit 64 bits; a literal, or a number made a BigInt, fits as well.
+        E::Bin("&" | "|" | "^", x, y) => if wide(x, vars) || wide(y, vars) { None } else {
+            match (ty(x, vars), ty(y, vars)) {
+                (Some(a), Some(c)) if a == c => Some(a),
+                (Some(a), None) if fits64(y, a) => Some(a),
+                (None, Some(c)) if fits64(x, c) => Some(c),
+                _ => None,
+            }
+        },
         E::Bin(">>", x, _) => ty(x, vars),
         // both sides: one may be something else (`Ok(v)` or an Err, an enum's value or its other variant), unless a literal
         E::Cond(_, x, y) => if wide(x, vars) || wide(y, vars) { None } else { match (ty(x, vars), ty(y, vars)) { (Some(a), _) if ty(y, vars).is_some() || big_lit(y).is_some() => Some(a), (None, Some(c)) if big_lit(x).is_some() => Some(c), _ => None } },
         _ => None,
+    }
+}
+/// a value that fits 64 bits of this signedness, whatever expression it is in: a literal in range, or a JS number
+/// made a BigInt (`BigInt(x)`: at most 53 bits)
+fn fits64(e: &E, signed: bool) -> bool {
+    match e {
+        E::Big(_) => big_lit(e).is_some_and(|n| if signed { (i64::MIN as i128..=i64::MAX as i128).contains(&n) } else { (0..=u64::MAX as i128).contains(&n) }),
+        E::Call(f, a) => is_glob(f, "BigInt") && a.len() == 1 && !matches!(a[0], E::Big(_)),
+        _ => false,
     }
 }
 /// known to be wider than 64 bits (a 128-bit BigInt)
