@@ -215,6 +215,27 @@ wr(p, s)
 # backend answers it per `T`: false only when no code reads `T`'s counts and dropping `T` does nothing visible, so that
 # the counts are never needed and JS's garbage collector frees the allocation. Natively, and with JS_KEEP_RC_COUNTS=1, it is
 # always true and std behaves exactly as unpatched.
+# UniqueRcUninit::new (make_mut of a shared Rc<[T]> or Rc<str>): its RcInner allocated through allocate_for_ptr_in,
+# which is the same allocation, and which the backend makes for slices and str (shims.rs); allocate_for_layout with
+# a closure making the pointer from raw memory would write the counts into bytes
+UNIQUE_UNINIT = """        let ptr = unsafe {{
+            {R}::allocate_for_layout(
+                layout,
+                |{l}| alloc.allocate({l}),
+                |mem| mem.with_metadata_of(ptr::from_ref(for_value) as *const {I}<T>),
+            )
+        }};"""
+UNIQUE_UNINIT_NEW = """        // limonite: the same allocation, through allocate_for_ptr_in for an unsized value (a slice, str); a sized one
+        // as std makes it
+        let ptr = if size_of::<*const T>() != size_of::<*const ()>() {{
+            (unsafe {{ {R}::allocate_for_ptr_in(ptr::from_ref(for_value), &alloc) }}) as *mut {I}<T>
+        }} else {{ unsafe {{
+            {R}::allocate_for_layout(
+                layout,
+                |l| alloc.allocate(l),
+                |mem| mem.with_metadata_of(ptr::from_ref(for_value) as *const {I}<T>),
+            )
+        }} }};"""
 p = "alloc/src/rcs/rc.rs"; s = rd(p)
 def sub1(s, old, new):
     assert s.count(old) == 1, old
@@ -263,6 +284,11 @@ s = sub1(s, """    fn clone(&self) -> Weak<T, A> {
                 inner.inc_weak()
             }
         }""")
+s = sub1(s, UNIQUE_UNINIT.format(R="Rc", I="RcInner", l="layout_for_rc_inner"), UNIQUE_UNINIT_NEW.format(R="Rc", I="RcInner"))
+wr(p, s)
+# (Arc's: the same)
+p = "alloc/src/rcs/arc.rs"; s = rd(p)
+s = sub1(s, UNIQUE_UNINIT.format(R="Arc", I="ArcInner", l="layout_for_arcinner"), UNIQUE_UNINIT_NEW.format(R="Arc", I="ArcInner"))
 wr(p, s)
 # ---- thread-locals: this target has no threads (std's no_threads storage), so a thread-local is never destroyed and
 # its pointer is never null. `with` and `initialize_with` skip the "during or after destruction" check, which was a
@@ -307,4 +333,24 @@ s = s.replace(old, """        // limonite: each word's address, least significan
             r |= (chunk.addr() as u128) << (i as u32 * usize::BITS);
         }
         r""", 1)
+wr(p, s)
+# Option::as_slice / as_mut_slice: std makes the slice by adding offset_of!(Self, Some.0) bytes to a pointer to the
+# Option, which has no bytes here; the same slices, from the payload's reference (an empty slice for None)
+p = "core/src/option.rs"; s = rd(p)
+s = set_body(s, "pub const fn as_slice(&self) -> &[T]", "match self { Some(x) => crate::slice::from_ref(x), None => &[] }")
+s = set_body(s, "pub const fn as_mut_slice(&mut self) -> &mut [T]", "match self { Some(x) => crate::slice::from_mut(x), None => &mut [] }")
+wr(p, s)
+# FilterMap::next_chunk copies the Option's payload by its offset (offset_of!(Option<B>, Some.0)) whether it is
+# there or not; the same, for every value that can be there, written only when it is
+p = "core/src/iter/adapters/filter_map.rs"; s = rd(p)
+old = """            unsafe {
+                let opt_payload_at: *const MaybeUninit<B> =
+                    (&raw const val).byte_add(core::mem::offset_of!(Option<B>, Some.0)).cast();
+                let dst = guard.array.as_mut_ptr().add(idx);
+                crate::ptr::copy_nonoverlapping(opt_payload_at, dst, 1);
+                crate::mem::forget(val);
+            };"""
+assert old in s, "FilterMap::next_chunk"
+s = s.replace(old, """            // limonite: the payload written where it is, by value
+            if let Some(v) = val { unsafe { guard.array.get_unchecked_mut(idx).write(v); } }""", 1)
 wr(p, s)

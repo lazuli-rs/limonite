@@ -893,6 +893,9 @@ impl<'a, 'tcx> F<'a, 'tcx> {
         let ro = CAST_RO.with(|c| c.get());
         // a shared pointer to one object as a pointer to an array of one (`slice::from_ref`): the array holds the object itself
         if ro && cx.ind(from) && matches!(self.k(to), Kind::Arr(a, 1) if cx.peel(a) == cx.peel(from)) { return call("$one", vec![e]) }
+        // (a mutable one, `slice::from_mut`: the array's element is the place, read and written through the pointer,
+        // so a whole write reaches the object, `$set`)
+        if !ro && cx.ind(from) && !cx.is_slot(from) && matches!(self.k(to), Kind::Arr(a, 1) if cx.peel(a) == cx.peel(from)) { cx.flag_set(from); return call("$oneMut", vec![e, glob("Array")]) }
         // the bytes of a plain struct: reads see its current fields, writes go back into them
         if matches!(self.k(from), Kind::Struct) && (matches!(self.k(to), Kind::Num(..) | Kind::Big(..)) || matches!(self.k(to), Kind::Arr(a, _) if matches!(self.k(a), Kind::Num(8, ..)))) {
             if let Some(l) = self.byte_layout(from, 0) {

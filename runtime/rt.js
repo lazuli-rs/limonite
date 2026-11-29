@@ -184,7 +184,11 @@ export function $bytesOf(p, L, ro) {
 const byteRun = (n) => ({ n, get: (k, o) => k.u8.slice(o, o + n), set: (k, o, x) => { k.u8.set(x, o); } });
 export function $pcast(p, d, size, from, c) {
   if (p instanceof Off || p instanceof OffField) return p;
+  // (a pointer made unreadable by a cast, `*mut [T]` as `*mut u8`, cast back to objects: the pointer it was)
   if (p instanceof Pun) p = p.p;
+  // (a pointer into an array of objects, seen as bytes for a while (`*mut [T]` as `*mut u8`), cast back to objects:
+  // the pointer it is)
+  if (d === $D.obj && p instanceof Elem && !ArrayBuffer.isView(p.b)) return p;
   if (p instanceof BlkPtr) return new BlkPtr(p.k, p.o, d, size, c);
   if (p instanceof PunPtr) return p.o === 0 && (p.from === d || d === $D.obj) ? p.p : new PunPtr(p.p, p.from, p.o, d, size);
   // a struct's pointer as a pointer to the number at its offset 0 (a #[repr(C)] header such as a reference count)
@@ -280,7 +284,16 @@ export function $padd(p, n, size = 1) {
   if (p === null) return new Addr(n * size);
   if (p instanceof Addr) return $addr(p.a + n * size);
   if (p instanceof Off) return off(p.p, p.o + n * size);
-  if (p instanceof Pun) { const f = offField(p.p, n * size); if (f !== null) return f; }
+  if (p instanceof Pun) {
+    const f = offField(p.p, n * size); if (f !== null) return f;
+    // (past the counts of an Rc's or Arc's inner object of a slice or str, shims.rs `allocate_for_ptr`: the value's
+    // first element, as std's UniqueRcUninit::data_ptr finds it by offset)
+    const q = p.p;
+    if (n * size > 0 && q !== null && typeof q === "object" && Object.getPrototypeOf(q) === Object.prototype && "strong" in q) {
+      const v = q.value ?? q.data;
+      if (Array.isArray(v) || ArrayBuffer.isView(v)) return new Elem(v, 0);
+    }
+  }
   return off(p, n * size);
 }
 // A pointer moved off a value that has no byte form (a tagged pointer, or one step past an object).
