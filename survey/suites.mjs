@@ -1,7 +1,7 @@
 // Runs crates' own test suites (unit and integration tests, not doctests) natively with LLVM and as JS with
 // `limonite test`, and compares the outcome of every test by name.
 //
-//   node survey/suites.mjs [crate ...] [--report] [--strict]
+//   node survey/suites.mjs [crate ...] [--jobs N] [--report] [--strict]
 //
 // * Each crate's outcomes go to survey/results/<crate>.json (committed: `git diff` shows what a change fixed or broke):
 //   how many tests ran natively and how many have the same outcome as JS, and every test that differs, with its
@@ -17,7 +17,10 @@
 // * Both runs are release builds (no debug assertions, no overflow checks), as limonite builds the JS: a test that
 //   exists only with debug assertions, or checks an overflow panic, is absent or the same on both sides.
 // * LIMONITE_SURVEY_WORK: the work folder (default survey/target/suites), several gigabytes of builds.
-import { spawnSync } from "node:child_process";
+// * --jobs N: crates surveyed at once (default: half the CPU cores). Each has its own work folder, logs and result;
+//   cargo's own parallelism is shared between them. Most of a crate's time is single-threaded (the backend compiles a
+//   test binary on one thread, and its tests run one after another under Node), so this is what fills the cores.
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -28,7 +31,12 @@ fs.mkdirSync(work, { recursive: true });
 const lock = fs.readFileSync(path.join(here, "Cargo.lock"), "utf8");
 const version = (name) => [...lock.matchAll(/\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"/g)].filter((m) => m[1] === name).map((m) => m[2]).pop();
 const deps = [...fs.readFileSync(path.join(here, "Cargo.toml"), "utf8").split("[dependencies]")[1].matchAll(/^([a-z0-9_-]+)\s*=/gm)].map((m) => m[1]);
-const flags = process.argv.slice(2).filter((a) => a.startsWith("--")), picked = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+const argv = process.argv.slice(2);
+// `--jobs N` (or `--jobs=N`): its number is not a crate name
+const jobsAt = argv.indexOf("--jobs");
+const jobsArg = jobsAt >= 0 ? argv[jobsAt + 1] : argv.find((a) => a.startsWith("--jobs="))?.slice(7);
+const jobs = Math.max(1, Number.parseInt(jobsArg ?? "", 10) || Math.floor(os.availableParallelism() / 2));
+const flags = argv.filter((a) => a.startsWith("--")), picked = argv.filter((a, i) => !a.startsWith("--") && !(jobsAt >= 0 && i === jobsAt + 1));
 const reportOnly = flags.includes("--report"), strict = flags.includes("--strict"), fromLogs = flags.includes("--from-logs");
 const names = picked.length ? picked : deps;
 // cargo's downloaded sources (only runs need them: --report and --from-logs work without)
@@ -113,10 +121,23 @@ if (fromLogs) {
 } else if (!reportOnly) {
   fs.mkdirSync(work, { recursive: true });
   fs.mkdirSync(resultsDir, { recursive: true });
-  for (const name of names) {
+  // a command's outcome as spawnSync gives it (status, stdout, stderr; `error.code` "ETIMEDOUT" past the time limit),
+  // without blocking the other crates
+  const runAsync = (cmd, args, opts) => new Promise((resolve) => {
+    const c = spawn(cmd, args, { cwd: opts.cwd, env: opts.env });
+    let stdout = "", stderr = "", timedOut = false;
+    c.stdout.setEncoding("utf8"); c.stderr.setEncoding("utf8");
+    c.stdout.on("data", (d) => (stdout += d)); c.stderr.on("data", (d) => (stderr += d));
+    const timer = setTimeout(() => { timedOut = true; c.kill("SIGKILL"); }, opts.timeout);
+    c.on("error", (e) => { clearTimeout(timer); resolve({ status: null, stdout, stderr, error: e }); });
+    c.on("close", (status) => { clearTimeout(timer); resolve({ status, stdout, stderr, error: timedOut ? Object.assign(new Error("timed out"), { code: "ETIMEDOUT" }) : undefined }); });
+  });
+  // (cargo's own jobs shared between the crates running at once)
+  const cargoJobs = String(Math.max(2, Math.floor(os.availableParallelism() / jobs)));
+  const surveyOne = async (name) => {
     const v = version(name);
     const src = registry.map((r) => path.join(r, `${name}-${v}`)).find((d) => fs.existsSync(d));
-    if (!src) { console.log(`${name}: no source in the cargo registry (cargo fetch in survey/)`); continue; }
+    if (!src) { console.log(`${name}: no source in the cargo registry (cargo fetch in survey/)`); return; }
     const dir = path.join(work, `${name}-${v}`);
     if (!fs.existsSync(dir)) fs.cpSync(src, dir, { recursive: true });
     // its own workspace, not part of the survey's; and without criterion, a benchmark library that is not used by tests
@@ -135,7 +156,7 @@ if (fromLogs) {
       if (!/^\[workspace\]/m.test(u)) u += "\n[workspace]\n";
       if (u !== t) fs.writeFileSync(toml, u);
     }
-    const run = (cmd, args, env = {}) => spawnSync(cmd, args, { cwd: dir, encoding: "utf8", maxBuffer: 1 << 28, timeout: 2400000, env: { ...process.env, ...env, CARGO_TERM_COLOR: "never" } });
+    const run = (cmd, args, env = {}) => runAsync(cmd, args, { cwd: dir, timeout: 2400000, env: { ...process.env, ...(jobs > 1 ? { CARGO_BUILD_JOBS: cargoJobs } : {}), ...env, CARGO_TERM_COLOR: "never" } });
     for (const t of stubFiles[name] ?? []) { const f = path.join(dir, t); if (!fs.existsSync(f)) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, "// not in the published package: see stubFiles in survey/suites.mjs\n"); } }
     // emptied rather than deleted: the published manifest may name the file as a test target
     for (const t of removedTests[name] ?? []) fs.writeFileSync(path.join(dir, t), "// left out of the survey: see removedTests in survey/suites.mjs\n");
@@ -143,20 +164,23 @@ if (fromLogs) {
     if (noTests[name]) {
       fs.writeFileSync(path.join(resultsDir, `${name}.json`), JSON.stringify({ crate: name, version: v, limonite: commit, date: new Date().toISOString().slice(0, 10), native: 0, same: 0, hostOnly: 0, differences: [], problem: "not run: " + noTests[name] }, null, 1) + "\n");
       console.log(`${name}: not run (${noTests[name]})`);
-      continue;
+      return;
     }
     // (natively through cargo's own variable; for JS through limonite's, which adds to the backend's flags)
     const capped = capLints.includes(name);
     const lints = capped ? { CARGO_ENCODED_RUSTFLAGS: "--cap-lints=warn" } : {}, jsLints = capped ? { LIMONITE_RUSTFLAGS: "--cap-lints=warn" } : {};
-    const native = run("cargo", ["+nightly-2026-11-24", "test", "--release", "--tests", "--no-fail-fast", ...feats], { CARGO_TARGET_DIR: path.join(dir, "target/native"), ...lints });
+    const native = await run("cargo", ["+nightly-2026-11-24", "test", "--release", "--tests", "--no-fail-fast", ...feats], { CARGO_TARGET_DIR: path.join(dir, "target/native"), ...lints });
     const nativeText = native.stdout + native.stderr;
     fs.writeFileSync(path.join(dir, "native.log"), nativeText);
-    const js = want_js(nativeText) ? run("node", [path.join(root, "bin/limonite.mjs"), "test", "--no-fail-fast", ...feats], jsLints) : null;
+    const js = want_js(nativeText) ? await run("node", [path.join(root, "bin/limonite.mjs"), "test", "--no-fail-fast", ...feats], jsLints) : null;
     if (js) fs.writeFileSync(path.join(dir, "js.log"), js.stdout + js.stderr);
     const result = compare(name, v, nativeText, js ? js.stdout + js.stderr : null, js?.error?.code === "ETIMEDOUT");
     fs.writeFileSync(path.join(resultsDir, `${name}.json`), JSON.stringify(result, null, 1) + "\n");
     console.log(`${name}: ${result.problem ?? `${result.same} of ${result.native} same`}`);
-  }
+  };
+  if (jobs > 1) console.log(`surveying ${names.length} crates, ${jobs} at once`);
+  const queue = [...names];
+  await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async () => { for (let n; (n = queue.shift()) !== undefined; ) await surveyOne(n); }));
 }
 
 // --- the report: every difference sorted by survey/expected.toml ---
