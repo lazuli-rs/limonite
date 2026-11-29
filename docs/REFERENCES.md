@@ -94,7 +94,9 @@ tests that needed it.
 Every step behind `JS_REF_ADDR=0` (off: today's behaviour) until it is on by default, each followed by the harness,
 the full survey and Lazuli's checks.
 
-1. **Tests first.** Harness programs for each shape, against native: the slab and once_cell shapes reduced to a few
+1. **Tests first** (done 2026-11-28: `pending/refaddr_slab.rs`, `refaddr_onceref.rs`, `refaddr_calls.rs`, which fail
+   loudly today; `pending/loud/refaddr_fnptr.rs` and `refaddr_dyn.rs`, which must keep failing loudly; and
+   `tests/refvalues.rs`, ordinary references to plain values, in the default run). Harness programs for each shape, against native: the slab and once_cell shapes reduced to a few
    lines; an address taken from a parameter, from a call's result, two levels down a call chain, in a generic
    function, in a recursive one; `ptr::eq` of two references that came different ways to one place; a reference
    through a function pointer and a `dyn` method (must keep failing loudly, with the message checked); and a program

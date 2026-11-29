@@ -6,6 +6,10 @@ import { ROOT, oracle, compileJs, runJs, compare } from "./lib.mjs";
 const filter = process.argv[2] ?? "";
 const list = [...fs.readdirSync(path.join(ROOT, "programs")).map(f => "programs/" + f), ...fs.readdirSync(path.join(ROOT, "programs/panics")).map(f => "programs/panics/" + f), ...(fs.existsSync(path.join(ROOT, "tests")) ? fs.readdirSync(path.join(ROOT, "tests")).map(f => "tests/" + f) : [])]
   .filter(f => f.endsWith(".rs") && f.includes(filter));
+// pending/: programs a change in progress is to make pass (docs/REFERENCES.md), run only when asked
+// (`node harness/run.mjs pending/`); pending/loud/: programs the JS must stop on, with the error their first line
+// names (`// loud: <text>`), however natively they run
+if (filter.includes("pending")) for (const d of ["pending", "pending/loud"]) if (fs.existsSync(path.join(ROOT, d))) list.push(...fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith(".rs")).map((f) => d + "/" + f).filter((f) => f.includes(filter)));
 const anyJs = fs.existsSync(path.join(ROOT, "jstests")) && fs.readdirSync(path.join(ROOT, "jstests")).some((f) => f.endsWith(".rs") && ("jstests/" + f).includes(filter));
 const anyCrate = fs.existsSync(path.join(ROOT, "jscrates")) && fs.readdirSync(path.join(ROOT, "jscrates")).some((d) => ("jscrates/" + d).includes(filter));
 if (list.length === 0 && !anyJs && !anyCrate) { console.error("no tests matched, nothing was checked"); process.exit(2); }
@@ -15,7 +19,11 @@ for (const f of list) {
   const want = oracle(src);
   const c = compileJs(src, out);
   const got = c.kind === "ok" ? runJs(out) : c;
-  const p = compare(want, got);
+  const loud = f.startsWith("pending/loud/") ? (fs.readFileSync(src, "utf8").match(/^\/\/ loud: (.+)$/m) ?? [])[1] : undefined;
+  const p = loud === undefined ? compare(want, got)
+    : want.kind !== "ran" || want.code !== 0 ? [`the test itself fails under LLVM: ${(want.err ?? "").slice(0, 300)}`]
+    : got.kind !== "ran" ? [`did not compile: ${(got.err ?? "").slice(0, 600)}`]
+    : got.code !== 0 && got.err.includes(loud) ? [] : [`expected the JS to stop with "${loud}"; exit ${got.code}: ${got.err.slice(0, 600)}`];
   // only programs in panics/ may fail on purpose; anywhere else it means the test stopped early
   if (want.kind === "ran" && want.code !== 0 && !f.includes("panics/")) p.push(`the test itself fails under LLVM (exit ${want.code}): ${want.err.slice(0, 300)}`);
   const hand = src.replace(/\.rs$/, ".js");
