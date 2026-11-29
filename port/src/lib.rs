@@ -15,6 +15,7 @@ pub mod console;
 mod collections;
 mod event_loop;
 mod date;
+mod form_data;
 #[cfg(not(limonite))]
 mod gc;
 mod obj;
@@ -42,6 +43,7 @@ pub use fetch::fetch;
 pub use num::{number_to_string, sort_by_key, string_to_number};
 pub use event_loop::{clear_interval, clear_timeout, queue_microtask, run, run_ready, set_interval, set_timeout, set_waker, Interval, Timeout};
 pub use date::Date;
+pub use form_data::FormData;
 pub use promise::{Next, Out, Promise, Resolvers};
 pub use task::{spawn_local, test_async, PromiseFuture};
 pub use thrown::{RangeError, SyntaxError, Thrown, TypeError, URIError};

@@ -4,7 +4,8 @@ Status: started 2026-11-27. Built: JS objects (`Obj`, `Slot`, `Value`, `Func`, `
 `WeakMap`, `WeakSet`, JS's object model (`Object`, `PropertyKey`, `Symbol`, `Descriptor`, `Proxy`), microtasks,
 timers, `Promise`, `Thrown`, a console facade, Rust `async` over promises, `URL`, `URLSearchParams`,
 `encodeURIComponent` and its kin (natively the `url` crate: the WHATWG URL Standard), `RegExp` (natively `regress`, an
-ECMAScript regex engine run on UTF-16, so positions are JS's). Working name.
+ECMAScript regex engine run on UTF-16, so positions are JS's), `FormData` (string values), `setInterval`, `Date.now()`.
+Working name.
 
 ## Why
 
@@ -56,6 +57,7 @@ tested on real code.
 | `Proxy::new(target, handler)`, `ProxyHandler` (traps default to `Reflect`) | a real JS `Proxy` whose traps call the handler | an object whose every operation goes to the handler; `ProxyHandler::trace` names what the handler holds, so handler↔target cycles are freed (while the proxy is the handler `Rc`'s one holder) |
 | `Value::undefined()`, `Value::null()`, `Value::function(f)`, `.call(this, args)`, `.truthy()`, `.to_number()`, `.type_of()`, `.as_string()` | `undefined`, `null`, a real JS function (callable from JS), JS's truthiness, `Number()` and `typeof`, a JS string's text | tagged values with the same rules; `call` on a non-function is a `TypeError` |
 | `json::{stringify, parse}` | `JSON.stringify`, `JSON.parse` | the same rules: own enumerable string keys in order, `undefined`/functions left out of objects and `null` in arrays, non-finite numbers as `null` |
+| `FormData` (`new`, `append`, `get`, `get_all`, `has`, `set`, `delete`, `entries`, `keys`, `values`); `FormData::from_form(form, submitter)` on the web | JS's `FormData` (`new FormData(form, submitter)`, a `TypeError` for a form or submitter it rejects) | the standard's ordered list of name/value entries, a handle (a clone is the same FormData); string values only, a file entry read stops with an error saying so; `from_form` doesn't exist natively (no DOM) |
 | `fetch(&Request)` → `Promise<Response>`; `Request::prepare` (`new Request(url, init)`), `Headers` | JS's `fetch` and `Request` (a relative URL resolved by the host: the page's address), the body read with `text()` | feature `fetch`: ureq (HTTP/1.1, plain http; `fetch-tls` adds rustls with the webpki roots), a thread per request, the outcome handed back on the loop by a timer polling while requests are in flight (1 to 16 ms); `prepare` is JS's checks and URL serialization (absolute URLs only); without the feature `fetch` does not exist (a compile error, never a request that quietly fails). Adds ureq, ureq-proto, http, httparse, bytes, base64, itoa, log, percent-encoding, utf8-zero (a stripped release binary grows by about 0.55 MB, and 1.9 MB more with `fetch-tls`); text bodies only (`cargo test --features fetch` adds tests/fetch_net.rs, against a local server) |
 | `console::{warn, error, info, log}` | the real `console` (looked up at each call, so spies see it) | stderr |
 | `Thrown`, `TypeError`, `RangeError` | any thrown value (a Rust one boxed so it comes back the same) | `Rc<dyn Any + Debug>`, not traced |
