@@ -568,6 +568,8 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             let view = |c: &str, n: u64| E::New(c.into(), vec![mem(pl.e.clone(), "buffer"), mem(pl.e.clone(), "byteOffset"), num(n as u32)]);
             return Ok(match cx.kind(ft) {
                 Kind::Arr(e, m) => view(cx.storage(e), m),
+                // (a 128-bit member: its 16 bytes as a BigInt, read and written through `$v`)
+                Kind::Big(128, sg) => mem(call("$u128At", vec![pl.e.clone(), E::Bool(sg)]), "$v"),
                 Kind::Num(..) | Kind::Big(..) => idx(view(cx.storage(ft), 1), num(0)),
                 _ => E::Undef,
             });
