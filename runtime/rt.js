@@ -1091,8 +1091,11 @@ const plain = (s) => {
 };
 export const $fl = (x) => (x !== x ? "NaN" : x === Infinity ? "inf" : x === -Infinity ? "-inf" : Object.is(x, -0) ? "-0" : plain(String(x)));
 export const $f32s = (x) => { if (!Number.isFinite(x)) return $fl(x); for (let p = 1; p < 12; p++) { const s = x.toPrecision(p); if (Math.fround(Number(s)) === x) return $fl(Number(s)); } return $fl(x); };
+// `{:.d}` of an f64: its exact decimal expansion rounded to d places, as Rust's (not the shortest digits)
 export function $fixed(x, d) {
-  if (!Number.isFinite(x) || Math.abs(x) >= 1e21) return Number.isFinite(x) ? plain(String(x)) + (d ? "." + "0".repeat(d) : "") : $fl(x);
+  if (!Number.isFinite(x)) return $fl(x);
+  // (toFixed gives exponents from 1e21 up; a float that large is an integer, which BigInt converts exactly)
+  if (Math.abs(x) >= 1e21) return (x < 0 ? "-" : "") + BigInt(Math.abs(x)).toString() + (d ? "." + "0".repeat(d) : "");
   let s = x.toFixed(d);
   // toFixed rounds an exact half up; Rust rounds it to even
   const more = Math.abs(x).toFixed(Math.min(100, d + 30)), cut = more.indexOf(".") + 1 + d;
