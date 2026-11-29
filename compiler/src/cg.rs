@@ -984,6 +984,8 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             (Kind::Num(32, false, false), Kind::EnumOpt { ty, .. }) if matches!(self.k(*ty), Kind::Fn) => E::Cond(b(bin("===", e.clone(), num(0))), b(E::Null), b(call("$fnAt", vec![e]))),
             (Kind::Fn, Kind::Num(32, false, false)) => call("$addrOf", vec![e]),
             (Kind::EnumOpt { ty, .. }, Kind::Num(32, false, false)) if matches!(self.k(*ty), Kind::Fn) => call("$addrOf", vec![e]),
+            // (a pointer as an Option of a nonzero address, `NonNull::addr`: null is None, otherwise its address)
+            (Kind::Raw(a), Kind::EnumOpt { ty, .. }) if matches!(self.k(*ty), Kind::Num(32, false, false)) => call("$optAddr", cx.addr_args(vec![e], *a)),
             (Kind::EnumOpt { ty, .. }, _) if matches!(self.k(*ty), Kind::Raw(_) | Kind::Ref(_)) => self.transmute(e, *ty, to)?,
             (_, Kind::EnumOpt { ty, .. }) if matches!(self.k(*ty), Kind::Raw(_) | Kind::Ref(_)) && matches!(f, Kind::Raw(_)) => self.transmute(e, from, *ty)?,
             // an enum kept as null-or-payload, as its bytes: the niche value for null, else the payload

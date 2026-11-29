@@ -53,6 +53,8 @@ export class Addr {
 // around, compared, stored, tested for null); `ptr as usize` ($exposeAddr) throws, rather than give a position that is
 // wrong (slab's `key_of` of a `&()`). Core's own `ptr.addr()` still gets the made-up number: NonNull::new uses it.
 export class ZstAddr extends Addr {}
+// a pointer as an Option of its nonzero address (`NonNull::addr`): None for null
+export const $optAddr = (p, size, inline) => (p === null ? null : $addrOf(p, size, inline));
 // `ptr as usize`
 export function $exposeAddr(p, size, inline) {
   if (p instanceof ZstAddr) throw new Error("the address of a reference to a zero-sized value is not known in the JS output (the value is not stored anywhere), so it cannot be used as a number");
@@ -162,7 +164,11 @@ class PunPtr {
 }
 // The byte form of a plain struct, used like a $D entry: [field, offset, kind], where kind is a $D entry,
 // a nested layout, "ptr", or the length of a byte array. Pointers read back out of bytes are bare addresses.
-export const $layout = (C, n, F) => ({ n,
+// (one per class and size: a pointer cast to bytes and back (`map_addr`, `with_addr`) recognizes its own layout,
+// and is the pointer it was, writes through it reaching the struct)
+const layouts = new WeakMap();
+export const $layout = (C, n, F) => { let m = layouts.get(C); if (m === undefined) layouts.set(C, (m = new Map())); let L = m.get(n); if (L === undefined) m.set(n, (L = mkLayout(C, n, F))); return L; };
+const mkLayout = (C, n, F) => ({ n,
   get: (k, o) => new C(...F.map(([, at, d]) => (typeof d === "number" ? k.u8.slice(o + at, o + at + d) : d === "ptr" ? $addr(k.dv.getUint32(o + at, true)) : d.get(k, o + at)))),
   set: (k, o, x) => { for (const [f, at, d] of F) { const v = x[f]; if (typeof d === "number") k.u8.set(v, o + at); else if (d === "ptr") k.dv.setUint32(o + at, $addrOf(v), true); else d.set(k, o + at, v); } },
 });
@@ -179,6 +185,8 @@ export function $bytesOf(p, L, ro) {
   if (p === null || p instanceof Addr || p instanceof Off || p instanceof Copied) return $pun(p);
   // (a struct in raw memory: its bytes are that memory's, with the objects it holds, as realloc and copies need)
   if (p instanceof BlkPtr) return new BlkPtr(p.k, p.o, $D.Uint8Array, 1);
+  // (a struct's bytes viewed at an offset, as that struct: the same bytes, `map_addr` untagging a tagged pointer)
+  if (p instanceof PunPtr) { const v = new PunPtr(p.p, p.from, p.o, $D.Uint8Array, 1); v.ro = ro; return v; }
   const v = new PunPtr(p, L, 0, $D.Uint8Array, 1); v.ro = ro; return v;
 }
 const byteRun = (n) => ({ n, get: (k, o) => k.u8.slice(o, o + n), set: (k, o, x) => { k.u8.set(x, o); } });
@@ -279,7 +287,13 @@ export function $padd(p, n, size = 1) {
   if (n === 0) return p;
   if (p instanceof Elem) return new Elem(p.b, p.o + n);
   if (p instanceof BlkPtr) return new BlkPtr(p.k, p.o + n * p.size, p.d, p.size, p.c);
-  if (p instanceof PunPtr) { const q = new PunPtr(p.p, p.from, p.o + n * p.size, p.d, p.size); q.ro = p.ro; return q; }
+  if (p instanceof PunPtr) {
+    let base = p.p, o = p.o + n * p.size;
+    // (the bytes of an element of an array of structs, past its end or before its start: those of the element there)
+    const w = p.from?.n;
+    if (w && base instanceof Elem && !ArrayBuffer.isView(base.b) && (o < 0 || o >= w)) { const k = Math.floor(o / w); base = new Elem(base.b, base.o + k); o -= k * w; }
+    const q = new PunPtr(base, p.from, o, p.d, p.size); q.ro = p.ro; return q;
+  }
   if (p instanceof ArrWin) return new ArrWin(p.b, p.o + n * p.n, p.n);
   if (p === null) return new Addr(n * size);
   if (p instanceof Addr) return $addr(p.a + n * size);
