@@ -20,6 +20,9 @@
 // * --jobs N: crates surveyed at once (default: half the CPU cores). Each has its own work folder, logs and result;
 //   cargo's own parallelism is shared between them. Most of a crate's time is single-threaded (the backend compiles a
 //   test binary on one thread, and its tests run one after another under Node), so this is what fills the cores.
+//   Beside others a crate's test binaries get `LIMONITE_TEST_TIMEOUT` of 300 s times N (unless it is set) and its run
+//   twice the time; one that still times out with tests not run is surveyed again alone at the end, and its output
+//   line says so, so that a loaded machine doesn't show up as a regression.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -134,7 +137,10 @@ if (fromLogs) {
   });
   // (cargo's own jobs shared between the crates running at once)
   const cargoJobs = String(Math.max(2, Math.floor(os.availableParallelism() / jobs)));
-  const surveyOne = async (name) => {
+  // a crate whose JS run timed out while others ran beside it (a test binary past its limit, or the whole run), which
+  // says more about the load than the crate: surveyed again alone once the others are done
+  const retry = [];
+  const surveyOne = async (name, alone = false) => {
     const v = version(name);
     const src = registry.map((r) => path.join(r, `${name}-${v}`)).find((d) => fs.existsSync(d));
     if (!src) { console.log(`${name}: no source in the cargo registry (cargo fetch in survey/)`); return; }
@@ -156,7 +162,10 @@ if (fromLogs) {
       if (!/^\[workspace\]/m.test(u)) u += "\n[workspace]\n";
       if (u !== t) fs.writeFileSync(toml, u);
     }
-    const run = (cmd, args, env = {}) => runAsync(cmd, args, { cwd: dir, timeout: 2400000, env: { ...process.env, ...(jobs > 1 ? { CARGO_BUILD_JOBS: cargoJobs } : {}), ...env, CARGO_TERM_COLOR: "never" } });
+    // (beside others, cargo's jobs shared, and each test binary given more time: it runs on a share of the machine)
+    const shared = jobs > 1 && !alone;
+    const loadEnv = shared ? { CARGO_BUILD_JOBS: cargoJobs, ...(process.env.LIMONITE_TEST_TIMEOUT ? {} : { LIMONITE_TEST_TIMEOUT: String(300 * jobs) }) } : {};
+    const run = (cmd, args, env = {}) => runAsync(cmd, args, { cwd: dir, timeout: 2400000 * (shared ? 2 : 1), env: { ...process.env, ...loadEnv, ...env, CARGO_TERM_COLOR: "never" } });
     for (const t of stubFiles[name] ?? []) { const f = path.join(dir, t); if (!fs.existsSync(f)) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, "// not in the published package: see stubFiles in survey/suites.mjs\n"); } }
     // emptied rather than deleted: the published manifest may name the file as a test target
     for (const t of removedTests[name] ?? []) fs.writeFileSync(path.join(dir, t), "// left out of the survey: see removedTests in survey/suites.mjs\n");
@@ -174,13 +183,23 @@ if (fromLogs) {
     fs.writeFileSync(path.join(dir, "native.log"), nativeText);
     const js = want_js(nativeText) ? await run("node", [path.join(root, "bin/limonite.mjs"), "test", "--no-fail-fast", ...feats], jsLints) : null;
     if (js) fs.writeFileSync(path.join(dir, "js.log"), js.stdout + js.stderr);
-    const result = compare(name, v, nativeText, js ? js.stdout + js.stderr : null, js?.error?.code === "ETIMEDOUT");
+    const jsText = js ? js.stdout + js.stderr : null;
+    const timedOut = js?.error?.code === "ETIMEDOUT" || js?.timedOut === true;
+    const result = compare(name, v, nativeText, jsText, timedOut);
+    const notRun = result.differences.filter((d) => d.js === "not run").length;
+    // timed out: the whole run, or a test binary (limonite test's message), with tests left not run
+    if (shared && (timedOut || /did not finish in \d+ s/.test(jsText ?? "")) && (notRun > 0 || result.problem)) {
+      console.log(`${name}: ${notRun} tests not run, timed out beside other crates; surveyed again alone at the end`);
+      retry.push(name);
+      return;
+    }
     fs.writeFileSync(path.join(resultsDir, `${name}.json`), JSON.stringify(result, null, 1) + "\n");
-    console.log(`${name}: ${result.problem ?? `${result.same} of ${result.native} same`}`);
+    console.log(`${name}: ${result.problem ?? `${result.same} of ${result.native} same`}${alone && jobs > 1 ? " (surveyed alone, after timing out beside others)" : ""}`);
   };
   if (jobs > 1) console.log(`surveying ${names.length} crates, ${jobs} at once`);
   const queue = [...names];
   await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async () => { for (let n; (n = queue.shift()) !== undefined; ) await surveyOne(n); }));
+  for (const n of retry) await surveyOne(n, true);
 }
 
 // --- the report: every difference sorted by survey/expected.toml ---
