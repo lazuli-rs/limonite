@@ -3,9 +3,10 @@
 //!
 //! On the web each is the JS thing itself and every operation is `Reflect`'s. Natively, an `Object` is plain data:
 //! own properties in JS's order (integer keys ascending, then strings, then symbols, each in insertion order), a
-//! prototype chain, arrays with a live `length`. Not yet natively (each fails at once with a message): getter and
-//! setter properties, non-writable or non-enumerable properties other than an array's `length`, frozen objects. A
-//! native `Proxy` is an object whose every operation goes to its handler.
+//! prototype chain, arrays with a live `length`, getter and setter properties (called with the receiver as `this`,
+//! through the prototype chain as JS does). Not yet natively (each fails at once with a message): non-writable or
+//! non-configurable properties other than an array's `length`, frozen objects. A native `Proxy` is an object whose
+//! every operation goes to its handler.
 //!
 //! An operation can throw (a getter, a proxy trap), so each returns `Result<_, Thrown>`.
 #[cfg_attr(limonite, allow(unused_imports))] // (`Trace` impls are native only)
@@ -159,8 +160,20 @@ mod imp {
     }
 
     // ---- objects
+    /// a data property's value, or an accessor's getter and setter (either may be missing)
     #[derive(Clone)]
-    struct Prop { value: Value, enumerable: bool }
+    enum Slotted { Data(Value), Accessor(Option<Value>, Option<Value>) }
+    #[derive(Clone)]
+    struct Prop { value: Slotted, enumerable: bool }
+    impl Prop {
+        fn data(value: Value, enumerable: bool) -> Prop { Prop { value: Slotted::Data(value), enumerable } }
+        fn descriptor(&self) -> Descriptor {
+            match &self.value {
+                Slotted::Data(v) => Descriptor { value: Some(v.clone()), writable: Some(true), enumerable: Some(self.enumerable), configurable: Some(true), ..Default::default() },
+                Slotted::Accessor(g, st) => Descriptor { get: Some(g.clone().unwrap_or_default()), set: Some(st.clone().unwrap_or_default()), enumerable: Some(self.enumerable), configurable: Some(true), ..Default::default() },
+            }
+        }
+    }
     #[derive(Default)]
     struct Props { entries: Vec<Option<(PropertyKey, Prop)>>, index: HashMap<KeyId, usize>, live: usize }
     impl Props {
@@ -186,7 +199,7 @@ mod imp {
     impl Trace for ObjData {
         fn trace(&self, t: &mut gcmodule::Tracer) {
             self.proto.trace(t);
-            self.props.with(|ps| for (_, p) in ps.entries.iter().flatten() { p.value.trace(t) });
+            self.props.with(|ps| for (_, p) in ps.entries.iter().flatten() { match &p.value { Slotted::Data(v) => v.trace(t), Slotted::Accessor(g, st) => { g.trace(t); st.trace(t) } } });
             self.weak.trace(t);
             if let Some(p) = &self.proxy {
                 p.target.trace(t);
@@ -235,13 +248,39 @@ mod imp {
         pub fn get_with(&self, key: &PropertyKey, receiver: &Value) -> R<Value> {
             if let Some(p) = &self.0.proxy { return p.handler.get(&p.target, key, receiver) }
             if self.0.array && key.as_str().as_deref() == Some("length") { return Ok(Value::with_eq(self.0.len.get() as f64)) }
-            if let Some(v) = self.0.props.with(|ps| ps.get(key).map(|p| p.value.clone())) { return Ok(v) }
+            match self.0.props.with(|ps| ps.get(key).map(|p| p.value.clone())) {
+                Some(Slotted::Data(v)) => return Ok(v),
+                // (a getter, called with the receiver as `this`; none: undefined)
+                Some(Slotted::Accessor(g, _)) => return match g { Some(g) if !g.is_undefined() => g.call(receiver, &[]), _ => Ok(Value::undefined()) },
+                None => {}
+            }
             match self.0.proto.get() { Some(proto) => proto.get_with(key, receiver), None => Ok(Value::undefined()) }
+        }
+        /// The accessor `key` names on this object or its prototypes (JS's OrdinarySet looks along the chain for a
+        /// setter), stopping at a data property or a proxy
+        fn accessor_on_chain(&self, key: &PropertyKey) -> Option<Option<Value>> {
+            let mut o = Some(self.clone());
+            while let Some(x) = o {
+                if x.0.proxy.is_some() { return None }
+                match x.0.props.with(|ps| ps.get(key).map(|p| p.value.clone())) {
+                    Some(Slotted::Accessor(_, st)) => return Some(st),
+                    Some(Slotted::Data(_)) => return None,
+                    None => o = x.0.proto.get(),
+                }
+            }
+            None
         }
         pub fn set_with(&self, key: &PropertyKey, value: Value, receiver: &Value) -> R<bool> {
             if let Some(p) = &self.0.proxy { return p.handler.set(&p.target, key, value, receiver) }
-            // (no setters or non-writable properties natively: a set lands on the receiver, here the object itself
-            // unless it is another object, as in Reflect.set)
+            // (a setter here or on a prototype is called with the receiver as `this`; an accessor without one ignores
+            // the write, false)
+            if !(self.0.array && key.as_str().as_deref() == Some("length")) {
+                if let Some(st) = self.accessor_on_chain(key) {
+                    return match st { Some(st) if !st.is_undefined() => { st.call(receiver, &[value])?; Ok(true) } _ => Ok(false) }
+                }
+            }
+            // (no non-writable properties natively: a set lands on the receiver, here the object itself unless it is
+            // another object, as in Reflect.set)
             if let Some(r) = Object::from_value(receiver) { if !r.same(self) { return r.define_property(key, Descriptor::data(value)) } }
             if self.0.array {
                 if key.as_str().as_deref() == Some("length") { return self.set_length(value) }
@@ -250,7 +289,7 @@ mod imp {
             let exists = self.0.props.with(|ps| ps.get(key).is_some());
             if !exists && !self.0.extensible.get() { return Ok(false) }
             let enumerable = self.0.props.with(|ps| ps.get(key).map_or(true, |p| p.enumerable));
-            self.props(|ps| ps.put(key.clone(), Prop { value, enumerable }));
+            self.props(|ps| ps.put(key.clone(), Prop::data(value, enumerable)));
             Ok(true)
         }
         /// `ArraySetLength(A, desc)`: `length` is a writable, non-enumerable, non-configurable data property. A
@@ -313,17 +352,28 @@ mod imp {
             if self.0.array && key.as_str().as_deref() == Some("length") {
                 return Ok(Some(Descriptor { value: Some(Value::with_eq(self.0.len.get() as f64)), writable: Some(true), enumerable: Some(false), configurable: Some(false), ..Default::default() }))
             }
-            Ok(self.0.props.with(|ps| ps.get(key).map(|p| Descriptor { value: Some(p.value.clone()), writable: Some(true), enumerable: Some(p.enumerable), configurable: Some(true), ..Default::default() })))
+            Ok(self.0.props.with(|ps| ps.get(key).map(|p| p.descriptor())))
         }
         pub fn define_property(&self, key: &PropertyKey, desc: Descriptor) -> R<bool> {
             if let Some(p) = &self.0.proxy { return p.handler.define_property(&p.target, key, desc) }
             if self.0.array && key.as_str().as_deref() == Some("length") { return self.define_length(desc) }
-            if desc.is_accessor() { return Err(unsupported("getter or setter properties")) }
-            if desc.writable == Some(false) || desc.configurable == Some(false) { return Err(unsupported("non-writable or non-configurable properties")) }
+            if desc.configurable == Some(false) { return Err(unsupported("non-configurable properties")) }
+            if desc.is_accessor() && (desc.value.is_some() || desc.writable.is_some()) { return Err(Thrown::new(TypeError("Invalid property descriptor. Cannot both specify accessors and a value or writable attribute".into()))) }
             let existing = self.0.props.with(|ps| ps.get(key).cloned());
             if existing.is_none() && !self.0.extensible.get() { return Ok(false) }
-            let value = desc.value.or(existing.as_ref().map(|p| p.value.clone())).unwrap_or_default();
             let enumerable = desc.enumerable.unwrap_or(existing.as_ref().map_or(false, |p| p.enumerable));
+            let value = if desc.is_accessor() {
+                // an accessor: what the descriptor leaves out kept from an accessor already there (`undefined` is none)
+                let (g0, s0) = match existing.as_ref().map(|p| &p.value) { Some(Slotted::Accessor(g, s)) => (g.clone(), s.clone()), _ => (None, None) };
+                let pick = |d: Option<Value>, old: Option<Value>| match d { Some(v) if v.is_undefined() => None, Some(v) => Some(v), None => old };
+                Slotted::Accessor(pick(desc.get, g0), pick(desc.set, s0))
+            } else {
+                // a data property; over an accessor, JS makes it non-writable unless the descriptor says writable
+                let was_accessor = matches!(existing.as_ref().map(|p| &p.value), Some(Slotted::Accessor(..)));
+                if desc.writable == Some(false) || (was_accessor && desc.writable != Some(true)) { return Err(unsupported("non-writable properties")) }
+                let old = match existing.as_ref().map(|p| &p.value) { Some(Slotted::Data(v)) => Some(v.clone()), _ => None };
+                Slotted::Data(desc.value.or(old).unwrap_or_default())
+            };
             if self.0.array { if let Some(i) = key.as_index() { if i >= self.0.len.get() { self.0.len.set(i + 1) } } }
             self.props(|ps| ps.put(key.clone(), Prop { value, enumerable }));
             Ok(true)
