@@ -31,7 +31,6 @@ Each was written from its row of docs/TORTURE.md, Miri-clean on i686, and is unc
   (now refused, loudly, where it uses a `#[repr(u64)]` enum with a discriminant wider than 32 bits, `loud/enumwide.rs`;
   what came before it agrees), `t11_option_slices`
   (`Option::as_slice`, `next_chunk` on `filter_map`): transmutes and byte reads refused or wrong.
-* **Formatting.** `t08`: an f64 tie printed with JS's rounding (`100.00003051757812`, natively `...813`).
 * **Rc of a slice.** `t19_rc_unsized`: `Rc::make_mut`/`Arc::make_mut` on `[T]` refused (`UniqueRcUninit::new`
   writes its header through raw bytes).
 * **Known.** `t23_arena_graph`: references stored in memory (docs/ADDRESSES.md "Left out", `addr_stored.rs`).
@@ -39,4 +38,4 @@ Each was written from its row of docs/TORTURE.md, Miri-clean on i686, and is unc
   differ, neither of which std promises.
 
 Fixed by these tests: BTreeMap's mutable iterators (`t28`), `ptr::read` of an element (A6), one type with two
-instances of a generic trait sharing a vtable (`t21`), NaN constants' sign and payload (`t17`), `{}` of a `&mut` to a number printing `[object Object]` (`t04`), unsigned-repr enums in signed arrays, 64- and 128-bit-repr enums' casts, arrays of structs as bytes, `read_unaligned` of a struct (`tests/enumrepr.rs`), `realloc` of a block of structs, a sort over an `alloc`ed `[u64]`, `NonNull::dangling()` in a generic fn (`t01`, `tests/rawblocks.rs`), a whole local written through a pointer (`tests/wholewrite.rs`), `swap` on a `[[u8; 4]]` view of `[u32]` (`t07`), a String's pointer after `reserve` (`t37`).
+instances of a generic trait sharing a vtable (`t21`), NaN constants' sign and payload (`t17`), `{}` of a `&mut` to a number printing `[object Object]` (`t04`), unsigned-repr enums in signed arrays, 64- and 128-bit-repr enums' casts, arrays of structs as bytes, `read_unaligned` of a struct (`tests/enumrepr.rs`), `realloc` of a block of structs, a sort over an `alloc`ed `[u64]`, `NonNull::dangling()` in a generic fn (`t01`, `tests/rawblocks.rs`), a whole local written through a pointer (`tests/wholewrite.rs`), `swap` on a `[[u8; 4]]` view of `[u32]` (`t07`), a String's pointer after `reserve` (`t37`), an f64 printed as a tie between two 17-digit decimals (`tests/fmtfloattie.rs`).

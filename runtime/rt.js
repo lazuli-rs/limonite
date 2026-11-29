@@ -1201,7 +1201,30 @@ const plain = (s) => {
   const e = Number(m[4]), d = m[2] + (m[3] ?? "");
   return m[1] + (e < 0 ? "0." + "0".repeat(-e - 1) + d : d + "0".repeat(e + 1 - d.length));
 };
-export const $fl = (x) => (x !== x ? "NaN" : x === Infinity ? "inf" : x === -Infinity ? "-inf" : Object.is(x, -0) ? "-0" : plain(String(x)));
+export const $fl = (x) => (x !== x ? "NaN" : x === Infinity ? "inf" : x === -Infinity ? "-inf" : Object.is(x, -0) ? "-0" : plain(tieUp(x, String(x))));
+// JS's shortest digits, except where 17 are needed and the exact value is halfway between two 17-digit decimals: JS
+// takes the even one, Rust's (Grisu, then Dragon) the one above (100 + 2^-15 is 100.000030517578125: "...813")
+function tieUp(x, s) {
+  if (s.length < 18) return s;
+  const [mant, exp] = s.split("e"), digits = mant.replace(/[-.]/g, "").replace(/^0+/, "");
+  if (digits.length !== 17) return s;
+  // the exact decimal expansion: x = m * 2^e, so the digits of m * 5^-e with -e places after the point
+  fmaF[0] = Math.abs(x);
+  const b = fmaU[0], ex = Number((b >> 52n) & 0x7ffn);
+  let m = b & 0xfffffffffffffn, e = -1074;
+  if (ex !== 0) { m |= 1n << 52n; e = ex - 1075; }
+  if (e >= 0) return s;
+  const all = (m * 5n ** BigInt(-e)).toString().replace(/^0+/, "");
+  if (!all.startsWith(digits) || !/^50*$/.test(all.slice(17))) return s;
+  // a tie: the last digit one more, carried
+  const cs = mant.split("");
+  for (let i = cs.length - 1; i >= 0; i--) {
+    if (cs[i] === "." || cs[i] === "-") continue;
+    if (cs[i] !== "9") { cs[i] = String(+cs[i] + 1); return cs.join("") + (exp !== undefined ? "e" + exp : ""); }
+    cs[i] = "0";
+  }
+  return s;
+}
 // (zero as it is: -0's shortest digits are "0", and 0 === -0)
 export const $f32s = (x) => { if (!Number.isFinite(x) || x === 0) return $fl(x); for (let p = 1; p < 12; p++) { const s = x.toPrecision(p); if (Math.fround(Number(s)) === x) return $fl(Number(s)); } return $fl(x); };
 // `{:.d}` of an f64: its exact decimal expansion rounded to d places, as Rust's (not the shortest digits)
