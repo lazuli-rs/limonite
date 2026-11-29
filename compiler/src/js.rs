@@ -1180,6 +1180,78 @@ fn local_copies(f: &mut Func) -> bool {
     changed
 }
 
+/// `id = t18`, where `t18` is set on several ways (so `copies` leaves it) and never again from the copy on, and `id`
+/// is set only there: one variable, `t18` with `id`'s name, and no copy. The copy dominates every use of `id`, and no
+/// way from it sets `t18` again, so each use sees what `t18` holds there. Neither may be a cell, nor have another
+/// 64-bit mark, nor be set inside an arrow, through a pointer or by `$postinc`.
+fn merge_copies(f: &mut Func) -> bool {
+    fn reach_from(f: &Func, b0: usize) -> Vec<bool> {
+        let mut r = vec![false; f.blocks.len()];
+        let mut st = f.blocks[b0].t.succ();
+        while let Some(x) = st.pop() { if !std::mem::replace(&mut r[x], true) { st.extend(f.blocks[x].t.succ()) } }
+        r
+    }
+    let n = f.blocks.len();
+    if n == 0 { return false }
+    let c = counts(f);
+    let p = preds(f);
+    let order = rpo(f);
+    let mut num = vec![usize::MAX; n];
+    for (i, x) in order.iter().enumerate() { num[*x] = i }
+    let idom = idoms(&order, &num, &p);
+    let dom = |a: usize, mut b: usize| -> bool { if num[a] == usize::MAX || num[b] == usize::MAX { return false } loop { if a == b { return true } if b == 0 { return false } b = idom[b] } };
+    let mut bad = vec![false; f.vars.len()];
+    for v in 0..f.vars.len() { if f.vars[v].cell { bad[v] = true } }
+    let mut note = |e: &E, bad: &mut Vec<bool>| e.walk(&mut |x| match x {
+        E::Arrow(_, b, _) => for s in b { if let S::Assign(E::Var(v), _) = s { bad[*v] = true } },
+        E::Ref(r) => r.walk(&mut |y| if let E::Var(v) = y { bad[*v] = true }),
+        E::Call(g, a) if **g == glob("$postinc") => for k in a { k.walk(&mut |y| if let E::Var(v) = y { bad[*v] = true }) },
+        _ => {}
+    });
+    let mut defs: Vec<Vec<(usize, usize)>> = vec![vec![]; f.vars.len()];
+    for (bi, bl) in f.blocks.iter().enumerate() {
+        for (i, s) in bl.s.iter().enumerate() {
+            if let Some(v) = sdef(s) { defs[v].push((bi, i)) }
+            for e in arrow_exprs(s) { note(e, &mut bad) }
+            if !matches!(s, S::Assign(..) | S::Expr(_) | S::Check(..)) { return false }
+        }
+        if let Some(e) = bl.t.expr() { note(e, &mut bad) }
+    }
+    let mut touched = vec![false; f.vars.len()];
+    let mut merges: Vec<(usize, usize, V, V)> = vec![];
+    for bi in 0..n {
+        if num[bi] == usize::MAX { continue }
+        for i in 0..f.blocks[bi].s.len() {
+            let S::Assign(E::Var(a), E::Var(src)) = f.blocks[bi].s[i] else { continue };
+            if a == src || bad[a] || bad[src] || touched[a] || touched[src] || c.defs[a] != 1 || c.defs[src] < 2 || f.params.contains(&a) { continue }
+            if f.vars[a].big != f.vars[src].big || f.vars[a].slice != f.vars[src].slice { continue }
+            // no way from the copy sets `src` again (in its block after it, or in a block reachable from there)
+            let reach = reach_from(f, bi);
+            if defs[src].iter().any(|&(bj, k)| reach[bj] || (bj == bi && k > i)) { continue }
+            // every use of `a` after the copy, which dominates it
+            let ok = f.blocks.iter().enumerate().all(|(bj, bl)| {
+                if bj == bi { return !bl.s.iter().take(i).any(|s| suses(s, a) > 0) }
+                let used = bl.s.iter().any(|s| suses(s, a) > 0) || bl.t.expr().is_some_and(|e| e.count(a) > 0);
+                !used || dom(bi, bj)
+            });
+            if !ok { continue }
+            touched[a] = true; touched[src] = true;
+            merges.push((bi, i, a, src));
+        }
+    }
+    if merges.is_empty() { return false }
+    // (in reverse, so the statements' indices stay right)
+    for &(bi, i, a, src) in merges.iter().rev() {
+        f.blocks[bi].s.remove(i);
+        for bl in f.blocks.iter_mut() {
+            for s in bl.s.iter_mut() { if suses(s, a) > 0 { subst_stmt(s, a, &E::Var(src)) } }
+            if let Some(e) = bl.t.expr_mut() { if e.count(a) > 0 { subst(e, a, &E::Var(src)) } }
+        }
+        if f.vars[a].name.is_some() && (f.vars[src].name.is_none() || f.vars[src].weak) && !f.params.contains(&src) { f.vars[src].name = f.vars[a].name.clone(); f.vars[src].weak = f.vars[a].weak }
+    }
+    true
+}
+
 fn variant_key(g: &E) -> Option<String> { if let E::Mem(c, v) = g { if let E::Glob(c) = &**c { return Some(format!("{c}.{v}")) } } None }
 /// Replaces a local object whose fields are only used one by one with separate variables.
 fn scalarize(f: &mut Func) -> bool {
@@ -1695,6 +1767,7 @@ pub fn optimize(f: &mut Func) {
         let mut ch = cleanup(f);
         if !skip("copies") { ch |= copies(f) }
         if !skip("local_copies") { ch |= local_copies(f) }
+        if !skip("merge_copies") { ch |= merge_copies(f) }
         if !skip("array_copies") { ch |= array_copies(f) }
         if !skip("table_reads") { ch |= table_reads(f) }
         if !skip("forward") { ch |= forward(f) }
