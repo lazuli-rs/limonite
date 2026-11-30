@@ -1,6 +1,9 @@
 //! limonite drop-in for `wasm-bindgen` 0.2. A `JsValue` holds the JS value itself (no table of handles), so crossing
 //! to JS costs nothing. Covered so far: `JsValue` and its conversions and checks, `JsCast`, `#[wasm_bindgen]` on
 //! exported items, and `#[wasm_bindgen] extern` blocks of JS imports (see the macro). See crates/README.md.
+// (an extern block here is a JS template, typed by each declaration: `str`, `String` and one template declared with two
+// signatures are what it means, not FFI mistakes)
+#![allow(improper_ctypes, clashing_extern_declarations)]
 #![allow(clippy::new_without_default)]
 use core::fmt;
 

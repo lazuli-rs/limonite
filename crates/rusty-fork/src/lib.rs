@@ -1,3 +1,6 @@
+// (an extern block here is a JS template, typed by each declaration: `str`, `String` and one template declared with two
+// signatures are what it means, not FFI mistakes)
+#![allow(improper_ctypes, clashing_extern_declarations)]
 //-
 // Copyright 2018 Jason Lingle
 //

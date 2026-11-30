@@ -2,6 +2,9 @@
 //! the rest is declared with `#[wasm_bindgen] extern` blocks, generic as in js-sys 0.3.107 (`Promise<T>`,
 //! `Array<T>`), which web-sys names in its signatures. Covered: the types web-sys uses and their common methods. See
 //! crates/README.md.
+// (an extern block here is a JS template, typed by each declaration: `str`, `String` and one template declared with two
+// signatures are what it means, not FFI mistakes)
+#![allow(improper_ctypes, clashing_extern_declarations)]
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::{JsCast, JsValue};
 

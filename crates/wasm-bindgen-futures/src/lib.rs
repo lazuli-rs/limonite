@@ -5,6 +5,9 @@
 //! Each spawned future is a task. Waking it queues one poll with `queueMicrotask` (waking it again before that poll
 //! runs does nothing). A `JsFuture` attaches `.then` handlers to its Promise when it is made; they store the outcome and
 //! wake the task waiting for it. A panic in a task ends the program, as `panic = "abort"` does natively.
+// (an extern block here is a JS template, typed by each declaration: `str`, `String` and one template declared with two
+// signatures are what it means, not FFI mistakes)
+#![allow(improper_ctypes, clashing_extern_declarations)]
 use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::future::Future;

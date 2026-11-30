@@ -90,6 +90,9 @@ const DROP_INS = [{ name: "getrandom", dir: "crates/getrandom02", series: "0.2",
   for (const d of DROP_INS) {
     const esc = (x) => x.replace(/[.-]/g, (c) => "\\" + c);
     const locked = [...lock.matchAll(new RegExp(`name = "${esc(d.name)}"\\nversion = "(${esc(d.series)}\\.\\d+)"`, "g"))].map((m) => m[1]);
+    // (only for a crate in the project's graph, as its lockfile says: cargo warns of every patch it doesn't use. With
+    // no lockfile yet, every one: the first build may need it)
+    if (lock && !locked.length && !new RegExp(`name = "${esc(d.name)}"\n`).test(lock)) continue;
     const ver = locked.sort((a, b) => +a.split(".").pop() - +b.split(".").pop()).pop() ?? d.own;
     const dir = path.join(env.CARGO_TARGET_DIR, "limonite-patches", `${d.name}-${ver}`);
     const src = path.join(ROOT, d.dir);

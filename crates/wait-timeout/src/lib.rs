@@ -27,6 +27,9 @@
 //!     }
 //! };
 //! ```
+// (an extern block here is a JS template, typed by each declaration: `str`, `String` and one template declared with two
+// signatures are what it means, not FFI mistakes)
+#![allow(improper_ctypes, clashing_extern_declarations)]
 
 #![deny(missing_docs, warnings)]
 #![doc(html_root_url = "https://docs.rs/wait-timeout/0.1")]
