@@ -179,7 +179,12 @@ impl Value {
     /// `Reflect.apply(v, this, args)`: a `TypeError` when it is not a function
     pub fn call(&self, this: &Value, args: &[Value]) -> Result<Value, crate::thrown::Thrown> { imp_value::call(self, this, args) }
     /// the `T` inside: the type it was made with (a mismatch is a bug; natively it panics)
-    pub fn get<T: Clone + 'static>(&self) -> T { imp_value::get(&self.v) }
+    pub fn get<T: Clone + 'static>(&self) -> T {
+        // (on the web too: a wrong type would read some other value's fields, failing far from here)
+        #[cfg(limonite)]
+        if self.ty != core::any::TypeId::of::<T>() { panic!("port::Value holds another type than {}", core::any::type_name::<T>()) }
+        imp_value::get(&self.v)
+    }
     /// whether it holds a `T` (on both targets: the type is recorded)
     pub fn is<T: 'static>(&self) -> bool { self.ty == core::any::TypeId::of::<T>() }
     /// the same value (identity: clones of one `Value`; natively, `Value::keyed` handles of one object)
