@@ -191,6 +191,8 @@ impl<'tcx> Cx<'tcx> {
             Kind::Vec(e) => E::New("Vec".into(), vec![self.array_lit(e, vec![]), num(0)]),
             // a constant fmt::Arguments can only be a literal: it is that &'static str
             Kind::Args => call("$s", vec![E::Str(self.args_const(s, off)?)]),
+            // (a type the output cannot hold says why itself)
+            Kind::Unsupported(m) => return Err(m),
             k => return Err(format!("constant of type {t} ({k:?})")),
         })
     }

@@ -68,6 +68,15 @@ cd examples/app && node ../../bin/limonite.mjs run     # a small app using anyho
 
 (It ends with an error on purpose: it shows an `anyhow` error returned from `main`, cause and all.)
 
+### What can't run in JS
+
+Threads, processes, sockets and (so far) the file system don't exist in the JS output, and a panic ends the program
+(there is no unwinding to catch). Code that reaches them fails at the point of use, as `std` does on a platform
+without them: an `Unsupported` error, or a clear exception. `limonite build` says so ahead of time, as warnings at
+the calls in your own code (`std::thread::spawn`, `catch_unwind`, `std::fs`, `std::net`, `Command`, the working
+directory), and at any of your code the backend can't compile yet. Dependencies' code that can't run is one summary
+line (`JS_ZOMBIES=1` lists it). `LIMONITE_WARN=0` turns the warnings off.
+
 ## Repository
 
 | | |

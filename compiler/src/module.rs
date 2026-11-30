@@ -501,6 +501,24 @@ pub fn idents(s: &str) -> HashSet<String> {
 /// The module for a program (`main`, run when the module loads) and/or a library's JS exports (exports.rs); with the
 /// TypeScript declarations of the exports.
 pub fn compile<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crate::exports::Export], runtime: &str) -> (String, String) {
+    let out = compile_passes(tcx, main, exported, runtime);
+    emit_warnings(tcx);
+    out
+}
+thread_local! {
+    /// the last pass's warnings (each pass replaces them: only the one whose output is kept is said), and how many
+    /// unsupported pieces were in other code
+    static LAST_WARNINGS: std::cell::RefCell<(Vec<(rustc_span::Span, String)>, usize)> = Default::default();
+}
+/// The warnings of the pass whose output is the module, each once. `LIMONITE_WARN=0`: none.
+fn emit_warnings(tcx: TyCtxt<'_>) {
+    let (ws, others) = LAST_WARNINGS.with(|w| std::mem::take(&mut *w.borrow_mut()));
+    if !crate::warn::enabled() { return }
+    let mut seen = std::collections::HashSet::new();
+    for (sp, m) in ws { if seen.insert((sp, m.clone())) { tcx.dcx().span_warn(sp, m); } }
+    if others > 0 { tcx.dcx().warn(format!("limonite: {others} function{} in dependencies or std {} code the JS output doesn't support; it throws if it runs (JS_ZOMBIES=1 lists them)", if others == 1 { "" } else { "s" }, if others == 1 { "has" } else { "have" })); }
+}
+fn compile_passes<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crate::exports::Export], runtime: &str) -> (String, String) {
     use crate::rcfree;
     // Rc counts skipped where nothing can observe them (rcfree.rs): a pass that only finds every function, the choice
     // from what they show, then the real pass, whose own functions are checked against the choice it was made with
@@ -597,18 +615,28 @@ fn compile_pass<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crate:
         tcx.dcx().warn("limonite: the program's #[global_allocator] is never called: in the JS output, Vec, Box, String and raw allocations are JS values and the runtime's memory, which do not go through it");
     }
     let mut funs: Vec<(String, Out)> = vec![];
+    // (a crash compiling one function makes it a stub that throws; where the backend panicked goes in its message)
+    thread_local! { static CRASH_AT: std::cell::RefCell<String> = Default::default(); }
+    let prev_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|info| CRASH_AT.with(|c| *c.borrow_mut() = info.location().map(|l| format!(" at {}:{}", l.file(), l.line())).unwrap_or_default())));
     loop {
         let Some(i) = cx.queue.borrow_mut().pop_front() else { break };
         let name = cx.fns.borrow()[&i].clone();
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| function(&cx, i, &name)));
-        let r = match r { Ok(r) => r, Err(e) => Err(format!("backend crash: {}", e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default())) };
+        let r = match r { Ok(r) => r, Err(e) => Err(format!("backend crash: {}{}", e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default(), CRASH_AT.with(|c| c.take()))) };
         let out = match r {
             Ok(t) => t,
-            Err(e) => { cx.zombies.borrow_mut().push(format!("{e} (in {name})")); Out::Text(format!("function {name}() {{\n  $unsupported({});\n}}\n", tree::escape(&e))) }
+            Err(e) => {
+                cx.zombies.borrow_mut().push(format!("{e} (in {name})"));
+                // (the whole function: said at it, when it is the program's own)
+                cx.warn_user(tcx.def_span(i.def_id()), format!("limonite: not supported in the JS output yet: {e}; this function throws if it runs"));
+                Out::Text(format!("function {name}() {{\n  $unsupported({});\n}}\n", tree::escape(&e)))
+            }
         };
         funs.push((name, out));
         if funs.len() > 200000 { tcx.dcx().fatal("too many functions (over 200,000: a runaway?)") }
     }
+    std::panic::set_hook(prev_hook);
     if discover { return ((String::new(), String::new()), { let mut f = cx.rc_facts.take(); f.refs = cx.ref_facts.take(); f }) }
     {
         let local: HashSet<String> = cx.fns.borrow().iter().filter(|(i, _)| i.def_id().is_local() && !tcx.is_closure_like(i.def_id())).map(|x| x.1.clone()).collect();
@@ -942,6 +970,12 @@ fn compile_pass<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crate:
             format!("{{\"fns\":{{{}}},\"roots\":[{}],\"edges\":[{}]}}", info.join(","), rs.join(","), es.join(",")));
     }
     if std::env::var_os("JS_ZOMBIES").is_some() { for z in cx.zombies.borrow().iter() { eprintln!("unsupported: {z}") } }
+    // (this pass's warnings, for `compile` to say if this pass's output is the one kept)
+    {
+        let ws = cx.warnings.take();
+        let others = cx.zombies.borrow().len().saturating_sub(ws.iter().filter(|w| w.1.starts_with("limonite: not supported")).count());
+        LAST_WARNINGS.with(|w| *w.borrow_mut() = (ws, others));
+    }
     // (source maps) the locations the markers name, for limonite (it turns markers into each module's map)
     if cx.source_map {
         let locs = cx.locs.borrow();

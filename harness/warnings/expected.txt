@@ -1,0 +1,7 @@
+4 the file system isn't available in the JS output
+5 catch_unwind can't catch here
+6 processes can't be started from JS
+7 sockets aren't available in JS
+8 there is no working directory in the JS output
+9 threads can't run in JS
+10 not supported in the JS output yet: enum Long with a discriminant wider than 32 bits

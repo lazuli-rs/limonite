@@ -41,6 +41,8 @@ pub struct Cx<'tcx> {
     /// vtables by type and trait, the trait with its arguments (one type may implement `Put<u32>` and `Put<bool>`)
     pub vtables: RefCell<FxHashMap<(Ty<'tcx>, Option<ty::ExistentialTraitRef<'tcx>>), String>>,
     pub zombies: RefCell<Vec<String>>,
+    /// warnings for the program's own code (module.rs `warn_user`): where, and what
+    pub warnings: RefCell<Vec<(rustc_span::Span, String)>>,
     pub fmt: RefCell<Option<Ty<'tcx>>>,
     pub loc_ty: RefCell<Option<Ty<'tcx>>>,
     pub imports: RefCell<FxIndexMap<(String, String), String>>,
@@ -68,7 +70,7 @@ pub struct Cx<'tcx> {
 impl<'tcx> Cx<'tcx> {
     pub fn new(tcx: TyCtxt<'tcx>) -> Self {
         Cx { tcx, env: ty::TypingEnv::fully_monomorphized(), kinds: Default::default(), hoisted: Default::default(), statics: Default::default(), defs: Default::default(), thread_locals: Default::default(), split64: Default::default(), names: Default::default(), fns: Default::default(), queue: Default::default(),
-            classes: Default::default(), methods: Default::default(), method_names: Default::default(), vtables: Default::default(), zombies: Default::default(), fmt: Default::default(), voids: Default::default(), loc_ty: Default::default(), imports: Default::default(), inits: Default::default(),
+            classes: Default::default(), methods: Default::default(), method_names: Default::default(), vtables: Default::default(), zombies: Default::default(), warnings: Default::default(), fmt: Default::default(), voids: Default::default(), loc_ty: Default::default(), imports: Default::default(), inits: Default::default(),
             rc_free: Default::default(), rc_dyn: Default::default(), rc_facts: Default::default(), discover: false, share_type_ids: false, ref_facts: Default::default(), ref_plan: None, dm_trace: Default::default(), deciding: Default::default(),
             locs: Default::default(), source_map: std::env::var_os("JS_SOURCE_MAP").is_some() }
     }
@@ -243,6 +245,10 @@ impl<'tcx> Cx<'tcx> {
             }
             _ => {}
         }
+    }
+    /// A warning at the program's own code (none for std's and dependencies', which only throw if they run)
+    pub fn warn_user(&self, span: rustc_span::Span, msg: String) -> bool {
+        match crate::warn::user_span(self.tcx, span) { Some(s) => { self.warnings.borrow_mut().push((s, msg)); true } None => false }
     }
     pub fn flag_raw(&self, t: Ty<'tcx>) { self.flag(t, |c| c.raw = true); self.flag_set(t); self.flag_clone(t) }
     /// A class written in place (`$set`), and the classes of its struct fields, which its `$set` writes in place too
@@ -1976,6 +1982,13 @@ pub fn function<'tcx>(cx: &Cx<'tcx>, inst: Instance<'tcx>, name: &str) -> R<Out>
         let t = match r { Ok(t) => t, Err(m) => {
             let place = overlay::path(tcx, inst.def_id());
             cx.zombies.borrow_mut().push(format!("{m} (in {place})"));
+            // (where: the statement or terminator it was at, or the call in the program's code it was inlined into)
+            let body = &f.body;
+            let si = body.basic_blocks.get(f.at.block).map(|b| b.statements.get(f.at.statement_index).map_or(b.terminator().source_info, |st| st.source_info));
+            let mut at = si.map(|s| s.span).filter(|s| crate::warn::user_span(tcx, *s).is_some());
+            let mut scope = si.map(|s| s.scope);
+            while at.is_none() { let Some(sc) = scope else { break }; let d = &body.source_scopes[sc]; if let Some((_, c)) = d.inlined { if crate::warn::user_span(tcx, c).is_some() { at = Some(c) } } scope = d.inlined_parent_scope.or(d.parent_scope); }
+            cx.warn_user(at.unwrap_or_else(|| tcx.def_span(inst.def_id())), format!("limonite: not supported in the JS output yet: {m}; this code throws if it runs"));
             f.cur.push(S::Expr(call("$unsupported", vec![E::Str(m)]))); T::Unreachable } };
         let s = std::mem::take(&mut f.cur);
         f.f.blocks.push(Blk { s, t });

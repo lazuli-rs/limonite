@@ -111,7 +111,7 @@ const DROP_INS = [{ name: "getrandom", dir: "crates/getrandom02", series: "0.2",
   if (lock && !(fs.existsSync(base) && fs.readFileSync(base, "utf8") === lock)) { fs.writeFileSync(base, lock); fs.writeFileSync(ours, lock); }
   PATCHES.push("--config", `resolver.lockfile-path=${JSON.stringify(ours)}`);
 }
-const r = await cargoRun(["+nightly-2026-11-24", "-Ztrim-paths", ...PATCHES, ...(cmd === "test" ? ["build", "--tests", "--keep-going"] : ["build"]), "--target", "wasm32-unknown-unknown", "--release", "--message-format=json-render-diagnostics", ...opts.filter((o) => !(cmd === "test" && o === "--no-fail-fast"))], { env, stdio: ["inherit", "pipe", "inherit"] }, "js");
+const r = await cargoRun(["+nightly-2026-11-24", ...PATCHES, ...(cmd === "test" ? ["build", "--tests", "--keep-going"] : ["build"]), "--target", "wasm32-unknown-unknown", "--release", "--message-format=json-render-diagnostics", ...opts.filter((o) => !(cmd === "test" && o === "--no-fail-fast"))], { env, stdio: ["inherit", "pipe", "inherit"] }, "js");
 // for tests, run the binaries that built even if another one did not (`--keep-going`: one test binary that does not
 // compile, such as one that assumes 64-bit pointers, does not stop the others from being built; `--no-fail-fast` is
 // accepted, as every binary runs anyway)
@@ -453,7 +453,7 @@ async function wasmPieces(outputs) {
     const pkg = pkgs.find((p) => p.targets.some((t) => t.kind.some((k) => ["lib", "rlib", "cdylib", "dylib", "staticlib"].includes(k)) && t.name.replaceAll("-", "_") === name));
     if (!pkg) { console.error(`limonite: the output calls #[wasm] functions of crate ${name}, but no package has a library of that name`); return false; }
     console.error(`limonite: building ${pkg.name}'s #[wasm] functions to wasm32-unknown-unknown`);
-    const r = await cargoRun(["+nightly-2026-11-24", "-Ztrim-paths", ...PATCHES, "rustc", "-p", `${pkg.name}@${pkg.version}`, "--lib", "--crate-type", "cdylib", "--target", "wasm32-unknown-unknown", "--release", "--message-format=json-render-diagnostics", ...pass], { env: wenv }, "wasm");
+    const r = await cargoRun(["+nightly-2026-11-24", ...PATCHES, "rustc", "-p", `${pkg.name}@${pkg.version}`, "--lib", "--crate-type", "cdylib", "--target", "wasm32-unknown-unknown", "--release", "--message-format=json-render-diagnostics", ...pass], { env: wenv }, "wasm");
     if (r.status !== 0) {
       const undef = [...r.stderr.matchAll(/undefined symbol: (js:[^\n]*)/g)].map((m) => m[1]);
       if (undef.length) jsOnly(undef); else process.stderr.write(r.stderr);

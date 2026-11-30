@@ -32,6 +32,8 @@ jobs:
         run: cd compiler && cargo test
       - name: Harness
         run: node harness/run.mjs
+      - name: Build-time warnings (harness/warnings.mjs)
+        run: node harness/warnings.mjs
       - name: The CLI, on stable Rust as users build it
         run: |
           rustup toolchain install stable --profile minimal

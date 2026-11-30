@@ -37,6 +37,7 @@ pub mod js;
 pub mod module;
 pub mod overlay;
 pub mod pairs;
+mod warn;
 mod fields64;
 pub mod rcfree;
 pub mod refaddr;
@@ -83,6 +84,8 @@ impl CodegenBackend for JsBackend {
     fn codegen_crate<'tcx>(&self, tcx: TyCtxt<'tcx>) -> Box<dyn Any> {
         // a program (main), or a library for JS (a cdylib, as for wasm-bindgen): its #[wasm_bindgen] exports. Test
         // binaries leave the exports out.
+        // (every crate: its own calls that cannot work in JS, warned as it compiles)
+        warn::scan_crate(tcx);
         let mut js: Option<(String, String)> = None;
         let main = tcx.entry_fn(()).map(|(d, _)| d);
         let lib = tcx.crate_types().contains(&rustc_structures::CrateType::Cdylib);
