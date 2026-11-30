@@ -881,7 +881,11 @@ impl<'a, 'tcx> F<'a, 'tcx> {
         if let Some(n) = self.first_field(from, to).filter(|_| !bytes) { return call(if cx.ind(to) { "$first" } else { "$field" }, vec![e, E::Str(n)]) }
         // a pointer to a first field, back to its struct; or, when the pointer is into raw bytes (hashbrown's control bytes
         // cast to its bucket type), an ordinary cast of raw memory, decided when it runs
-        if self.first_field(to, from).is_some() { return call("$container", vec![e, self.desc(to), num(cx.layout(to).size.bytes() as u32), self.desc(from)]) }
+        if let Some(k) = self.first_field_depth(to, from, 0) {
+            let mut a = vec![e, self.desc(to), num(cx.layout(to).size.bytes() as u32), self.desc(from)];
+            if k > 1 { a.push(num(k as u32)) }
+            return call("$container", a)
+        }
         if cx.void(to) || !cx.sized(to) { return e }
         if sf == st && sf != "Array" { return e }
         // `slice::from_ref` of a plain value behind a shared pointer: an element keeps a view onto its array; a value
@@ -959,6 +963,17 @@ impl<'a, 'tcx> F<'a, 'tcx> {
         if !cx.sized(outer) || !cx.sized(inner) || !matches!(cx.kind(outer), Kind::Struct) || cx.void(inner) { return None }
         let l = cx.layout(outer);
         cx.fields(outer, FIRST_VARIANT).into_iter().enumerate().find(|(i, f)| !cx.void(f.1) && l.fields.offset(*i).bytes() == 0 && cx.peel(f.1) == cx.peel(inner)).map(|x| x.1.0)
+    }
+    /// How many structs up `outer` is from `inner` through fields at offset 0 (`container_of` two levels up with both
+    /// offsets 0: the pointer to `(*s).inner.c` is a pointer to `s`)
+    fn first_field_depth(&self, outer: Ty<'tcx>, inner: Ty<'tcx>, depth: u32) -> Option<u32> {
+        if depth > 4 { return None }
+        if self.first_field(outer, inner).is_some() { return Some(1) }
+        let cx = self.cx;
+        if !cx.sized(outer) || !matches!(cx.kind(outer), Kind::Struct) { return None }
+        let l = cx.layout(outer);
+        let first = cx.fields(outer, FIRST_VARIANT).into_iter().enumerate().find(|(i, f)| !cx.void(f.1) && l.fields.offset(*i).bytes() == 0).map(|x| x.1 .1)?;
+        if matches!(cx.kind(cx.peel(first)), Kind::Struct) { self.first_field_depth(first, inner, depth + 1).map(|k| k + 1) } else { None }
     }
     /// A trait object pointer as another (a cast or transmute keeps data pointer and vtable): to `dyn Fn`/`dyn FnMut`
     /// from anything else, the function calling its slot
@@ -2049,7 +2064,9 @@ fn analyze<'tcx>(f: &mut F<'_, 'tcx>) {
             if p.projection.iter().any(|e| matches!(e, ProjectionElem::Deref)) { return }
             if matches!(cx.kind(target), Kind::Void | Kind::RefVal(_)) { return }
             let pt = p.ty(&self.body.local_decls, cx.tcx).ty;
-            if !cx.sized(pt) || cx.void(pt) || cx.ind(pt) { return }
+            // (an object is its own pointer; but a slot, `MaybeUninit<String>`, may have no object yet when a pointer to
+            // it is written through, `ptr::swap`'s temporary: it lives in a cell too)
+            if !cx.sized(pt) || cx.void(pt) || cx.ind(pt) && !(cx.is_slot(pt) && p.projection.is_empty()) { return }
             // walk: if any step goes through an object, that object is the container
             let mut t = self.f.ty(p.local); let mut v = None;
             for e in p.projection.iter() {

@@ -319,6 +319,17 @@ impl P<'_> {
         Some(self.from_big(x))
     }
     /// Replaces lowered variables inside an expression that stays as it is.
+    /// A part computed only sometimes (an arm, the right side of && or ||), lowered only if that needs no statements of
+    /// its own; else BigInt code, each lowered variable rebuilt in place
+    fn guarded(&mut self, a: &E) -> E {
+        let n = self.out.len();
+        let r = self.rewrite(a.clone());
+        if self.out.len() == n { return r }
+        { self.out.truncate(n); self.last = None }
+        let mut a = a.clone();
+        a.walk_mut(&mut |x| if let E::Var(v) = x { if let Some((l, h)) = self.map.get(v) { *x = call(if self.f.vars[*v].big < 0 { "$sbig64" } else { "$big64" }, vec![E::Var(*l), E::Var(*h)]) } });
+        a
+    }
     fn rewrite(&mut self, e: E) -> E {
         if !self.touches(&e) && mixing(&e, &self.f.vars) == 0 { return e }
         match &e {
@@ -330,17 +341,16 @@ impl P<'_> {
                 // (as a pair when neither arm needs statements: `lower` checks)
                 if let Some(sg) = ty(&e, &self.f.vars) { let n = self.out.len(); if let Some(p) = self.lower(&e) { return self.to_big(p, sg) } { self.out.truncate(n); self.last = None } }
                 let c = self.rewrite((**c).clone());
-                let mut arm = |s: &mut Self, a: &E| {
-                    let n = s.out.len();
-                    let r = s.rewrite(a.clone());
-                    if s.out.len() == n { return r }
-                    { s.out.truncate(n); s.last = None }
-                    let mut a = a.clone();
-                    a.walk_mut(&mut |x| if let E::Var(v) = x { if let Some((l, h)) = s.map.get(v) { *x = call(if s.f.vars[*v].big < 0 { "$sbig64" } else { "$big64" }, vec![E::Var(*l), E::Var(*h)]) } });
-                    a
-                };
-                let (x, y) = (arm(self, x), arm(self, y));
+                let (x, y) = (self.guarded(x), self.guarded(y));
                 return E::Cond(b(c), b(x), b(y));
+            }
+            // (so is the right side of && and ||: computed only when the left side says so; its statements, going
+            // through the buffer, would run before the test, `at != head && (*item(at)).w > w` reading a field of no
+            // struct, torture T22)
+            E::Bin(op @ ("&&" | "||"), x, y) => {
+                let x = self.rewrite((**x).clone());
+                let y = self.guarded(y);
+                return E::Bin(op, b(x), b(y));
             }
             E::Call(f, a) if is_glob(f, "Number") => {
                 if let E::Call(g, w) = &a[0] {

@@ -177,6 +177,12 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
                     _ => false,
                 };
                 if uses && !std_at(&st.source_info) { out.addrs = true }
+                // (a pointer to numbers cast to a pointer to a struct, in the program's own function, inlined from std's
+                // `cast` or not: `container_of`, the struct around a field found from the field's pointer)
+                if let Rvalue::Cast(CastKind::PtrToPtr, o, to) = &a.1 {
+                    let from = o.ty(&body.local_decls, cx.tcx);
+                    if !in_std(cx, body.source.def_id()) && from.builtin_deref(true).is_some_and(|f| f.is_numeric()) && to.builtin_deref(true).is_some_and(|t| t.is_adt() && t.ty_adt_def().is_some_and(|d| d.is_struct())) { out.addrs = true }
+                }
             }
             let t = bl.terminator();
             if let TerminatorKind::Call { func, args, .. } = &t.kind {
@@ -268,7 +274,10 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
     let pos = if candidates.iter().any(|c| c.2) || raw_candidates.iter().any(|c| c.2) { positive(cx, body) } else { Default::default() };
     let used = |ptr: &Local, std: bool| if std { pos.contains(ptr) } else { !ro_eq.contains(ptr) };
     for (q, ptr, std) in candidates { if if refobj(cx, ty(q)) { used(&ptr, std) } else { !ro.contains(&ptr) } { out.seeds.insert(q); } }
-    for (ptr, owner, std) in raw_candidates { if used(&ptr, std) { out.raw_fields.insert(ptr); if let Some(o) = owner { out.seeds.insert(o); } } }
+    // (in a function that uses addresses itself, or finds a struct from a field's pointer, every raw pointer to a field
+    // knows its owner and offset: `container_of` walks from it by bytes)
+    let local = out.addrs;
+    for (ptr, owner, std) in raw_candidates { if used(&ptr, std) || local && !std { out.raw_fields.insert(ptr); if let Some(o) = owner { out.seeds.insert(o); } } }
     out
 }
 

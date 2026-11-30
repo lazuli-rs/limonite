@@ -222,13 +222,21 @@ export function $pcast(p, d, size, from, c) {
   // the pointer it is)
   if (d === $D.obj && p instanceof Elem && !ArrayBuffer.isView(p.b)) return p;
   if (p instanceof BlkPtr) return new BlkPtr(p.k, p.o, d, size, c);
-  if (p instanceof PunPtr) return p.o === 0 && (p.from === d || d === $D.obj) ? p.p : new PunPtr(p.p, p.from, p.o, d, size);
+  if (p instanceof PunPtr) return p.o === 0 && (p.from === d || d === $D.obj || p.from?.owner) ? p.p : new PunPtr(p.p, p.from, p.o, d, size);
   // a struct's pointer as a pointer to the number at its offset 0 (a #[repr(C)] header such as a reference count)
   if (p instanceof Obj && p.constructor.$first !== undefined && $D[p.constructor.$first[1]] === d) return new FieldRef(p, p.constructor.$first[0]);
   if (from === undefined && d !== $D.obj && !(p instanceof Elem) && !(p instanceof Addr) && p !== null) return new PunPtr(p, $D.obj, 0, d, size);
   if (from && from !== d && (p instanceof Cell || p instanceof FieldRef || (p instanceof Elem && !ArrayBuffer.isView(p.b)))) return new PunPtr(p, from, 0, d, size);
   if (p instanceof Elem && ArrayBuffer.isView(p.b)) {
     const at = p.b.byteOffset + p.o * p.b.BYTES_PER_ELEMENT;
+    // (into an array that is a field, as the struct it is in, `container_of`: that struct, when the pointer is at its
+    // start, or the element at that distance in an array of them)
+    const fo = d === $D.obj && c !== undefined ? fieldOfBuffer.get(p.b.buffer) : undefined;
+    if (fo !== undefined) {
+      const pos = at - fo[3] + fo[1];
+      if (pos === 0) return fo[0];
+      if (fo[0] instanceof Elem && !ArrayBuffer.isView(fo[0].b) && pos % fo[2] === 0) return new Elem(fo[0].b, fo[0].o + pos / fo[2]);
+    }
     if (d.ctor && d.ctor === p.b.constructor) return p;
     if (d.ctor && at % size === 0) return new Elem(new d.ctor(p.b.buffer, 0, Math.floor(p.b.buffer.byteLength / size)), at / size);
     return new BlkPtr(block(p.b.buffer), at, d, size, c);
@@ -274,6 +282,9 @@ function flatOf(rows) {
   return v;
 }
 const rowsOf = new WeakMap();
+// the bytes of a field's owner, reached from the field (`container_of`), known by their size only
+const ownerViews = new Map();
+const ownerBytes = (n) => { let o = ownerViews.get(n); if (o === undefined) ownerViews.set(n, (o = { n, owner: true, get() { throw new Error("reading the bytes of a struct reached from its field"); }, set() { throw new Error("writing the bytes of a struct reached from its field"); } })); return o; };
 // elements a to e of a flat view, live
 function partOf(f, a, e) {
   const n = e - a, ix = (k) => (typeof k === "string" && /^\d+$/.test(k) ? +k : -1);
@@ -370,11 +381,14 @@ export function $padd(p, n, size = 1) {
   if (p instanceof Elem) return new Elem(p.b, p.o + n);
   if (p instanceof BlkPtr) return new BlkPtr(p.k, p.o + n * p.size, p.d, p.size, p.c);
   if (p instanceof PunPtr) {
-    let base = p.p, o = p.o + n * p.size;
+    let base = p.p, o = p.o + n * p.size, from = p.from;
+    // (outside a field's bytes, `container_of`: the owner's bytes at the field's offset plus this; the owner's layout
+    // isn't known here, only its size, so the view is its owner's until cast back to it)
+    while ((base instanceof SubField || base instanceof SameAt) && from?.n && (o < 0 || o >= from.n)) { o += base.at; from = ownerBytes(base.n); base = base.p; }
     // (the bytes of an element of an array of structs, past its end or before its start: those of the element there)
-    const w = p.from?.n;
+    const w = from?.n;
     if (w && base instanceof Elem && !ArrayBuffer.isView(base.b) && (o < 0 || o >= w)) { const k = Math.floor(o / w); base = new Elem(base.b, base.o + k); o -= k * w; }
-    const q = new PunPtr(base, p.from, o, p.d, p.size); q.ro = p.ro; return q;
+    const q = new PunPtr(base, from, o, p.d, p.size); q.ro = p.ro; return q;
   }
   if (p instanceof ArrWin) return new ArrWin(p.b, p.o + n * p.n, p.n);
   if (p === null) return new Addr(n * size);
@@ -522,8 +536,11 @@ export function $inField(p, owner, at, n) {
   if (p instanceof Elem && owner instanceof Elem && p.b === owner.b) return p;
   const b = p instanceof Elem ? p.b : p;
   if (Array.isArray(b) || ArrayBuffer.isView(b)) fieldOf.set(b, [owner, at, n]);
+  // (a typed array's buffer too: a byte view of it, made by a cast, is a different object over the same bytes)
+  if (ArrayBuffer.isView(b)) fieldOfBuffer.set(b.buffer, [owner, at, n, b.byteOffset]);
   return p;
 }
+const fieldOfBuffer = new WeakMap();
 const fieldAt = (f) => ($addrOf(f[0], f[2], 1) + f[1]) >>> 0;
 // where an array's elements start: in its owner, if it is a field of one, else in its own range
 const startOf = (b, s, o) => { const f = fieldOf.get(b); return f !== undefined ? fieldAt(f) : arrayBase(b, s, o); };
@@ -1044,13 +1061,15 @@ export function $dynInner(d) {
 // a parameter passed as the pointer to a reference to a plain value (compiler/src/refaddr.rs): checked, while that is
 // new, to be one (a pointer has `$v`; an Option's may be null)
 export function $refPtr(p, opt) { if ((p === null && opt) || (p !== null && typeof p === "object" && ("$v" in p || Array.isArray(p) || ArrayBuffer.isView(p)))) return p; throw new Error("refaddr: a value where a pointer was expected"); }
-export function $container(p, d, size, from) {
+export function $container(p, d, size, from, depth = 1) {
   if (p instanceof ZstIn) return p.o;
   if (p === null || p instanceof Addr) return p;
   // through a cast to another pointee (`*const ()`) and back
   while (p instanceof Pun || (p instanceof PunPtr && p.o === 0 && !(p.p instanceof Elem && ArrayBuffer.isView(p.p.b)))) p = p.p;
+  // (`depth` structs up, through fields at offset 0)
+  if (depth > 1 && (p instanceof SubField || p instanceof SameAt)) return $container(p.p, d, size, from, depth - 1);
   if (p instanceof SubField || p instanceof SameAt) return p.p;
-  if (p instanceof FieldRef) return p.o;
+  if (p instanceof FieldRef) { if (depth > 1) { const o = parents.get(p.o); if (o) return depth > 2 ? $container(o, d, size, from, depth - 2) : o; throw new Error("pointer to the struct around an unknown field"); } return p.o; }
   if (d && ((p instanceof Elem && ArrayBuffer.isView(p.b)) || p instanceof BlkPtr)) return $pcast(p, d, size, from); const o = parents.get(target(p)); if (!o) throw new Error("pointer to the struct around an unknown field"); return o; }
 
 // ---- strings

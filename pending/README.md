@@ -17,10 +17,9 @@ Each was written from its row of docs/TORTURE.md, Miri-clean on i686, and is unc
 * **Arrays of arrays.** Fixed (docs/FLATTEN.md): `t06`, `t24`, `t03`'s A12 for arrays. Left: the address of an
   element of a row reached through `Vec`'s indexing (`&v[1][1]` of a `Vec<[u32; 2]>`) is refused, loudly: a reference
   to a plain value there is not followed (docs/ADDRESSES.md).
-* **Field pointers and container_of.** `t03` A5 (**silent**: a pointer into an array field of a Vec's element, stale
-  after the whole element is written; for a local it is fixed, `tests/wholewrite.rs`), A10 (back to the struct from a field: refused for a local, **silent** `undefined` from an array field's
-  element, refused two levels up), `t22_intrusive_list` (a field that is a struct; a scalar field of a local), A16
-  (copying a struct holding a Box as bytes).
+* **Field pointers.** `t03` A5's element case: a pointer into an array field of a Vec's element is stale after the
+  whole element is written through a pointer (a local's is fixed, `tests/wholewrite.rs`), and A16 (copying a struct
+  holding a Box as bytes). container_of is fixed (`t22`, A10, `tests/containerof.rs`).
 * **Unions and transmutes.** `t08_unions`: one line left, an f32 signaling NaN stored in a union comes back quieted.
   An f32 is a JS number, and V8 quiets a signaling NaN made into a double (`$u32f`), so it can't be kept: a platform
   limit, as x87's on i686 (Rust's docs for `f32::from_bits` say some targets quiet them).
