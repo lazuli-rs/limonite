@@ -1,8 +1,8 @@
 {
  "crate": "pulldown-cmark",
  "version": "0.13.6",
- "limonite": "cd622de",
- "date": "2026-11-29",
+ "limonite": "2872b61",
+ "date": "2026-11-30",
  "native": 1262,
  "same": 1257,
  "hostOnly": 0,

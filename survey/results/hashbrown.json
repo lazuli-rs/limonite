@@ -1,8 +1,8 @@
 {
  "crate": "hashbrown",
  "version": "0.17.2",
- "limonite": "cd622de",
- "date": "2026-11-29",
+ "limonite": "2872b61",
+ "date": "2026-11-30",
  "native": 115,
  "same": 110,
  "hostOnly": 0,

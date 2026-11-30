@@ -1,8 +1,8 @@
 {
  "crate": "rand",
  "version": "0.9.5",
- "limonite": "cd622de",
- "date": "2026-11-29",
+ "limonite": "2872b61",
+ "date": "2026-11-30",
  "native": 92,
  "same": 89,
  "hostOnly": 0,

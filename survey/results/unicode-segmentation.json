@@ -1,8 +1,8 @@
 {
  "crate": "unicode-segmentation",
  "version": "1.13.3",
- "limonite": "cd622de",
- "date": "2026-11-29",
+ "limonite": "2872b61",
+ "date": "2026-11-30",
  "native": 23,
  "same": 23,
  "hostOnly": 0,

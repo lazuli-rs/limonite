@@ -2066,7 +2066,9 @@ fn analyze<'tcx>(f: &mut F<'_, 'tcx>) {
             let pt = p.ty(&self.body.local_decls, cx.tcx).ty;
             // (an object is its own pointer; but a slot, `MaybeUninit<String>`, may have no object yet when a pointer to
             // it is written through, `ptr::swap`'s temporary: it lives in a cell too)
-            if !cx.sized(pt) || cx.void(pt) || cx.ind(pt) && !(cx.is_slot(pt) && p.projection.is_empty()) { return }
+            // (not a slot of an array, `MaybeUninit<[T; N]>`: an array is its own pointer, with conversions of its own, and
+            // sorts slice their scratch space and write_bytes fills it)
+            if !cx.sized(pt) || cx.void(pt) || cx.ind(pt) && !(cx.is_slot(pt) && p.projection.is_empty() && !matches!(cx.kind(cx.peel(pt)), Kind::Arr(..))) { return }
             // walk: if any step goes through an object, that object is the container
             let mut t = self.f.ty(p.local); let mut v = None;
             for e in p.projection.iter() {

@@ -1,8 +1,8 @@
 {
  "crate": "smallvec",
  "version": "1.16.6",
- "limonite": "cd622de",
- "date": "2026-11-29",
+ "limonite": "2872b61",
+ "date": "2026-11-30",
  "native": 63,
  "same": 57,
  "hostOnly": 0,
