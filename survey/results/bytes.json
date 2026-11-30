@@ -1,8 +1,8 @@
 {
  "crate": "bytes",
  "version": "1.12.2",
- "limonite": "cd622de",
- "date": "2026-11-29",
+ "limonite": "c6eba6c",
+ "date": "2026-11-30",
  "native": 1082,
  "same": 1078,
  "hostOnly": 0,

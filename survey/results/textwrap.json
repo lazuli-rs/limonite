@@ -1,8 +1,8 @@
 {
  "crate": "textwrap",
  "version": "0.16.4",
- "limonite": "cd622de",
- "date": "2026-11-29",
+ "limonite": "c6eba6c",
+ "date": "2026-11-30",
  "native": 163,
  "same": 158,
  "hostOnly": 0,

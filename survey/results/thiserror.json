@@ -1,10 +1,146 @@
 {
  "crate": "thiserror",
  "version": "2.0.21",
- "limonite": "cd622de",
- "date": "2026-11-29",
- "native": 56,
+ "limonite": "c6eba6c",
+ "date": "2026-11-30",
+ "native": 83,
  "same": 56,
  "hostOnly": 0,
- "differences": []
+ "differences": [
+  {
+   "test": "tests/ui/bad-field-attr.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/concat-display.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/display-underscore.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/duplicate-enum-source.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/duplicate-fmt.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/duplicate-struct-source.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/duplicate-transparent.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/fallback-impl-with-display.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/from-backtrace-backtrace.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/from-not-source.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/invalid-input-impl-anyway.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/lifetime.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/missing-display.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/missing-fmt.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/numbered-positional-tuple.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/raw-identifier.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/same-from-type.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/struct-with-fmt.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/transparent-display.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/transparent-enum-many.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/transparent-enum-source.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/transparent-struct-many.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/transparent-struct-source.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/unconditional-recursion.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/unexpected-field-fmt.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/unexpected-struct-source.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/union.rs",
+   "native": "ok",
+   "js": "not run"
+  }
+ ]
 }

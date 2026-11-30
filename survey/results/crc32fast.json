@@ -1,10 +1,21 @@
 {
  "crate": "crc32fast",
  "version": "1.5.6",
- "limonite": "cd622de",
- "date": "2026-11-29",
- "native": 14,
+ "limonite": "c6eba6c",
+ "date": "2026-11-30",
+ "native": 16,
  "same": 14,
- "hostOnly": 3,
- "differences": []
+ "hostOnly": 0,
+ "differences": [
+  {
+   "test": "specialized::pclmulqdq::test::check_against_baseline",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "specialized::pclmulqdq::test::check_large_inputs_against_baseline",
+   "native": "ok",
+   "js": "not run"
+  }
+ ]
 }

@@ -1,9 +1,9 @@
 {
  "crate": "serde_json",
  "version": "1.0.154",
- "limonite": "cd622de",
- "date": "2026-11-29",
- "native": 144,
+ "limonite": "c6eba6c",
+ "date": "2026-11-30",
+ "native": 154,
  "same": 142,
  "hostOnly": 0,
  "differences": [
@@ -12,6 +12,56 @@
    "native": "ok",
    "js": "FAILED",
    "why": "called `Result::unwrap()` on an `Err` value: Error { kind: Unsupported, message: \"operation not supported on this platform\" }"
+  },
+  {
+   "test": "tests/ui/missing_colon.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/missing_comma.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/missing_value.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/not_found.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/parse_expr.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/parse_key.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/unexpected_after_array_element.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/unexpected_after_map_entry.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/unexpected_colon.rs",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "tests/ui/unexpected_comma.rs",
+   "native": "ok",
+   "js": "not run"
   },
   {
    "test": "ui",

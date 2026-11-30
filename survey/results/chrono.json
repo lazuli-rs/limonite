@@ -1,9 +1,9 @@
 {
  "crate": "chrono",
  "version": "0.4.45",
- "limonite": "cd622de",
- "date": "2026-11-29",
- "native": 290,
+ "limonite": "c6eba6c",
+ "date": "2026-11-30",
+ "native": 291,
  "same": 269,
  "hostOnly": 0,
  "differences": [
@@ -109,6 +109,11 @@
   },
   {
    "test": "try_verify_against_date_command",
+   "native": "ok",
+   "js": "not run"
+  },
+  {
+   "test": "try_verify_against_date_command_format",
    "native": "ok",
    "js": "not run"
   }
