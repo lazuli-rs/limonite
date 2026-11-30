@@ -22,10 +22,14 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
 * **Unwinding** (decided 2026-11-29: not supported): the survey's tests that need it are rewritten to run under abort
   where they test something (docs/TEST-CORPUS.md, survey/rewrites: 11 tests, 30 rewrites); the rest check state
   after a caught panic, or need threads.
+* **A fresh start after poisoning** (DESIGN.md 6's `onFatal: "restart"`, docs/TORTURE.md T33): a panic, or a JS
+  exception through Rust frames, poisons the module for the rest of the process, as the runtime's state is one per
+  realm. Starting it fresh in place (thread-locals and statics back to their initial values, as the test runner does
+  between tests) is not built.
 * **Fuzzing** (docs/FUZZ.md, fuzz/; built 2026-11-29): generated programs, native against JS. 22,000 seeds over five
   sets of features (the fourth raw pointers and addresses, the fifth hash maps, deques, f32, traits and parsing)
   found six bugs, all fixed (docs/FUZZ.md lists them and their tests). Next: raw pointers stored in structs, deeper
-  nesting, generic traits with more bounds, a few thousand seeds after each addition. Not run yet: the torture tests and gates 3 and 4 of docs/DESIGN.md.
+  nesting, generic traits with more bounds, a few thousand seeds after each addition. The torture tests (docs/TORTURE.md) are written and run, what they left in pending/README.md. Not run yet: gates 3 and 4 of docs/DESIGN.md.
 
 ## The crate survey
 

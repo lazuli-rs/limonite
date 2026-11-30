@@ -17,7 +17,7 @@ use core::ops::{Deref, DerefMut};
 unsafe extern "C" {
     #[link_name = "js:= $argError($0, $1, $2, $3, $4)"]
     fn arg_error(at: &str, param: &str, kind: u32, what: &str, v: &JsValue) -> JsValue;
-    #[link_name = "js:= (() => { throw $0; })()"]
+    #[link_name = "js:= $throwOwn($0)"]
     fn throw(v: JsValue);
     #[link_name = "js:= $wrap($0, $1)"]
     fn make_wrapper(class: &str, raw: JsValue) -> JsValue;
@@ -147,6 +147,21 @@ impl<T: FromJs> FromJs for Option<T> {
 impl FromJs for Vec<JsValue> {
     fn from_js(v: JsValue) -> Result<Vec<JsValue>, ArgErr> { if !CHECK || unsafe { is_array(&v) } { Ok(unsafe { values_of(&v) }) } else { Err(ArgErr::expected("array")) } }
 }
+/// strings, as a JS array of them
+impl FromJs for Vec<String> {
+    fn from_js(v: JsValue) -> Result<Vec<String>, ArgErr> {
+        let vs = Vec::<JsValue>::from_js(v).map_err(|_| ArgErr::expected("array of strings"))?;
+        vs.into_iter().map(|x| String::from_js(x).map_err(|_| ArgErr::expected("array of strings"))).collect()
+    }
+}
+impl IntoJs for Vec<String> { fn into_js(self) -> JsValue { self.into_iter().map(|s| JsValue::from_str(&s)).collect::<Vec<_>>().into_js() } }
+/// `&mut [T]` from a typed array: a copy, written back into it when the call ends, as wasm-bindgen does
+pub struct Back<T: WriteBack>(Vec<T>, JsValue);
+pub trait WriteBack: Sized { fn write_back(js: &JsValue, v: &[Self]); }
+impl<T: WriteBack> Deref for Back<T> { type Target = [T]; fn deref(&self) -> &[T] { &self.0 } }
+impl<T: WriteBack> DerefMut for Back<T> { fn deref_mut(&mut self) -> &mut [T] { &mut self.0 } }
+impl<T: WriteBack> Drop for Back<T> { fn drop(&mut self) { T::write_back(&self.1, &self.0) } }
+unsafe extern "C" { #[link_name = "js:= $0.set($1)"] fn set_all(js: &JsValue, from: JsValue); }
 // numbers as the typed array of their type, copied in
 macro_rules! arrays { ($($t:ty, $js:literal, $is:ident, $of:ident, $to:ident;)*) => { $(
     unsafe extern "C" {
@@ -154,13 +169,18 @@ macro_rules! arrays { ($($t:ty, $js:literal, $is:ident, $of:ident, $to:ident;)*)
         #[link_name = "js:= $0"] fn $of(v: &JsValue) -> Vec<$t>;
         #[link_name = "js:= $0.slice()"] fn $to(v: &[$t]) -> JsValue;
     }
+    impl WriteBack for $t { fn write_back(js: &JsValue, v: &[$t]) { unsafe { set_all(js, $to(v)) } } }
+    impl RefMutFromJs for [$t] { type Anchor = Back<$t>; fn ref_mut_from_js(v: &JsValue) -> Result<Back<$t>, ArgErr> { Vec::<$t>::from_js(v.clone()).map(|x| Back(x, v.clone())) } }
     impl FromJs for Vec<$t> { fn from_js(v: JsValue) -> Result<Vec<$t>, ArgErr> { if !CHECK || unsafe { $is(&v) } { Ok(unsafe { $of(&v) }) } else { Err(ArgErr::expected($js)) } } }
     impl RefFromJs for [$t] { type Anchor = Vec<$t>; fn ref_from_js(v: &JsValue) -> Result<Vec<$t>, ArgErr> { Vec::<$t>::from_js(v.clone()) } }
     impl IntoJs for Vec<$t> { fn into_js(self) -> JsValue { unsafe { $to(&self) } } }
     impl IntoJs for &[$t] { fn into_js(self) -> JsValue { unsafe { $to(self) } } }
+    impl FromJs for Box<[$t]> { fn from_js(v: JsValue) -> Result<Box<[$t]>, ArgErr> { Vec::<$t>::from_js(v).map(Vec::into_boxed_slice) } }
+    impl IntoJs for Box<[$t]> { fn into_js(self) -> JsValue { unsafe { $to(&self) } } }
 )* } }
 arrays!(u8, "Uint8Array", is_u8s, u8s_of, u8s_js; i8, "Int8Array", is_i8s, i8s_of, i8s_js; u16, "Uint16Array", is_u16s, u16s_of, u16s_js; i16, "Int16Array", is_i16s, i16s_of, i16s_js;
-    u32, "Uint32Array", is_u32s, u32s_of, u32s_js; i32, "Int32Array", is_i32s, i32s_of, i32s_js; f32, "Float32Array", is_f32s, f32s_of, f32s_js; f64, "Float64Array", is_f64s, f64s_of, f64s_js;);
+    u32, "Uint32Array", is_u32s, u32s_of, u32s_js; i32, "Int32Array", is_i32s, i32s_of, i32s_js; f32, "Float32Array", is_f32s, f32s_of, f32s_js; f64, "Float64Array", is_f64s, f64s_of, f64s_js;
+    u64, "BigUint64Array", is_u64s, u64s_of, u64s_js; i64, "BigInt64Array", is_i64s, i64s_of, i64s_js;);
 
 // ---- Rust values to JS
 

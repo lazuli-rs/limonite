@@ -72,3 +72,23 @@ pub fn run_lengths(bytes: Vec<u8>) -> Vec<u16> {
     }
     out
 }
+
+// Every type that crosses, at its extremes, there and back (docs/TORTURE.md T36): the values must come back as natively
+#[wasm] pub fn ints8(a: u8, b: i8) -> u32 { (a as u32) << 8 | b as u8 as u32 }
+#[wasm] pub fn ints16(a: u16, b: i16) -> i32 { a as i32 - b as i32 }
+#[wasm] pub fn ints32(a: u32, b: i32) -> u32 { a ^ b as u32 }
+#[wasm] pub fn ints64(a: u64, b: i64) -> i64 { (a as i64).wrapping_add(b) }
+#[wasm] pub fn echo_u64(a: u64) -> u64 { a }
+#[wasm] pub fn echo_i64(a: i64) -> i64 { a }
+#[wasm] pub fn echo_usize(a: usize) -> usize { a }
+#[wasm] pub fn echo_f32(x: f32) -> f32 { x }
+#[wasm] pub fn echo_f64(x: f64) -> f64 { x }
+#[wasm] pub fn not(b: bool) -> bool { !b }
+/// what the wasm side sees of a str: its length and chars
+#[wasm] pub fn seen(s: &str) -> String { format!("{} {:?}", s.len(), s) }
+#[wasm] pub fn echo_string(s: String) -> String { s }
+#[wasm] pub fn lens(a: &[u8], b: &[i16], c: &[u32], d: &[f64]) -> u32 { (a.len() + b.len() * 10 + c.len() * 100 + d.len() * 1000) as u32 }
+#[wasm] pub fn negate_all(v: &mut [i32]) { for x in v.iter_mut() { *x = x.wrapping_neg() } }
+#[wasm] pub fn f64_bits(v: Vec<f64>) -> Vec<u32> { v.iter().flat_map(|x| { let b = x.to_bits(); [(b >> 32) as u32, b as u32] }).collect() }
+#[wasm] pub fn rev_f32(v: Vec<f32>) -> Vec<f32> { v.into_iter().rev().collect() }
+#[wasm] pub fn rev_i8(v: Vec<i8>) -> Vec<i8> { v.into_iter().rev().collect() }

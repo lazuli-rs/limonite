@@ -192,7 +192,7 @@ impl fmt::Debug for JsError { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::
 /// Throws a JS value as an exception, from Rust code that JS called. Nothing after it runs, and destructors of the
 /// frames it leaves do not run either, as with a panic under panic = "abort".
 pub fn throw_val(v: JsValue) -> ! {
-    unsafe extern "C" { #[link_name = "js:= (() => { throw $0; })()"] fn throw(v: JsValue); }
+    unsafe extern "C" { #[link_name = "js:= $throwOwn($0)"] fn throw(v: JsValue); }
     unsafe { throw(v) };
     unreachable!()
 }

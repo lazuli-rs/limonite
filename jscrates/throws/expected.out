@@ -1,0 +1,11 @@
+fallible ok ok 8 len ok 1
+fallible throw throws TypeError: from JS len ok 2
+infallible ok ok 8 len ok 3
+onRustPoisoned: TypeError
+infallible throw throws TypeError: from JS
+after it len throws RustPoisoned: a JS exception went through Rust code earlier, skipping its cleanup, so it does not run again: | TypeError: from JS
+-- T33, a fresh process
+push ok undefined ok undefined len ok 2
+onRustPoisoned: RustPanic
+panic throws RustPanic: panicked at src/lib.rs:9:106: | 13 while borrowed, 3 in the log
+after the panic len throws RustPoisoned: Rust code panicked earlier, so it does not run again: | panicked at src/lib.rs:9:106: push throws RustPoisoned: Rust code panicked earlier, so it does not run again: | panicked at src/lib.rs:9:106:

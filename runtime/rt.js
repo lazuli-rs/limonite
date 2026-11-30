@@ -178,6 +178,7 @@ export const $inPlace = (cur, x) => (cur === undefined || cur === x ? x : (cur.$
 export const $inPlaceArr = (cur, x) => (cur === undefined || cur === x ? x : ($setArr(cur, x), cur));
 // an array of one-byte Options kept as null-or-value (a number or bool), as bytes with None as the niche's value, and back
 export const $nicheOut = (a, nv, C) => Uint8Array.from(a, (x) => (x === null ? nv : x === true ? 1 : x === false ? 0 : x));
+export const $unNiche = (x, nv) => (x === nv ? null : x);
 export const $nicheIn = (u, nv, bool, n) => Array.from({ length: n }, (_, i) => (u[i] === nv ? null : bool ? u[i] !== 0 : u[i]));
 // An array of plain structs as bytes, and bytes as `n` of them, through the struct's layout (cg.rs `transmute`;
 // an array of objects that are references is their addresses, `$bits`)
@@ -213,8 +214,11 @@ export function $bytesOf(p, L, ro) {
   if (p instanceof PunPtr) { const v = new PunPtr(p.p, p.from, p.o, $D.Uint8Array, 1); v.ro = ro; return v; }
   const v = new PunPtr(p, L, 0, $D.Uint8Array, 1); v.ro = ro; return v;
 }
+// an array of `m` numbers as bytes, whole: copies in and out
+export const $arrLayout = (D, m) => { const n = m * D.ctor.BYTES_PER_ELEMENT; return { n, get: (k, o) => new D.ctor(k.u8.slice(o, o + n).buffer), set: (k, o, x) => { k.u8.set(new Uint8Array(x.buffer, x.byteOffset, n), o); } }; };
 const byteRun = (n) => ({ n, get: (k, o) => k.u8.slice(o, o + n), set: (k, o, x) => { k.u8.set(x, o); } });
 export function $pcast(p, d, size, from, c) {
+  if (p instanceof PunByte) return p.f ?? p;
   if (p instanceof Off || p instanceof OffField) return p;
   // (a pointer made unreadable by a cast, `*mut [T]` as `*mut u8`, cast back to objects: the pointer it was)
   if (p instanceof Pun) p = p.p;
@@ -233,9 +237,14 @@ export function $pcast(p, d, size, from, c) {
     // start, or the element at that distance in an array of them)
     const fo = d === $D.obj && c !== undefined ? fieldOfBuffer.get(p.b.buffer) : undefined;
     if (fo !== undefined) {
-      const pos = at - fo[3] + fo[1];
-      if (pos === 0) return fo[0];
-      if (fo[0] instanceof Elem && !ArrayBuffer.isView(fo[0].b) && pos % fo[2] === 0) return new Elem(fo[0].b, fo[0].o + pos / fo[2]);
+      let pos = at - fo[3] + fo[1], ow = fo[0], n = fo[2];
+      // (only a struct of the class asked for: a byte array field cast to another type, a sort's scratch space in
+      // `AlignedStorage`, is raw memory of that type, below)
+      const isC = (o) => o instanceof c || (o !== null && typeof o === "object" && o.$v instanceof c);
+      // (the owner a field itself, `&s.inner.b[2]` back to `s`: up to the struct as big as asked for)
+      while (ow instanceof SubField && (size > n || pos < 0 || !isC(ow))) { pos += ow.at; n = ow.n; ow = ow.p; }
+      if (pos === 0 && isC(ow)) return ow;
+      if (ow instanceof Elem && !ArrayBuffer.isView(ow.b) && pos % n === 0 && ow.b[ow.o + pos / n] instanceof c) return new Elem(ow.b, ow.o + pos / n);
     }
     if (d.ctor && d.ctor === p.b.constructor) return p;
     if (d.ctor && at % size === 0) return new Elem(new d.ctor(p.b.buffer, 0, Math.floor(p.b.buffer.byteLength / size)), at / size);
@@ -375,6 +384,8 @@ export function $ptrArr(p, n, ro) {
 // `$padd(p, n, size).$v` and its store, without making the pointer when it is an index into an array
 export const $at = (p, n, size) => (p instanceof Elem ? p.b[p.o + (n | 0)] : $padd(p, n, size).$v);
 export function $setAt(p, n, size, x) { if (p instanceof Elem) p.b[p.o + (n | 0)] = x; else $padd(p, n, size).$v = x; }
+// (the width of what a byte view sees: a layout's size, or a number's)
+const wd = (f) => f?.n ?? f?.ctor?.BYTES_PER_ELEMENT;
 export function $padd(p, n, size = 1) {
   n |= 0;
   if (n === 0) return p;
@@ -384,18 +395,22 @@ export function $padd(p, n, size = 1) {
     let base = p.p, o = p.o + n * p.size, from = p.from;
     // (outside a field's bytes, `container_of`: the owner's bytes at the field's offset plus this; the owner's layout
     // isn't known here, only its size, so the view is its owner's until cast back to it)
-    while ((base instanceof SubField || base instanceof SameAt) && from?.n && (o < 0 || o >= from.n)) { o += base.at; from = ownerBytes(base.n); base = base.p; }
+    while ((base instanceof SubField || base instanceof SameAt) && wd(from) && (o < 0 || o >= wd(from))) { o += base.at; from = ownerBytes(base.n); base = base.p; }
     // (the bytes of an element of an array of structs, past its end or before its start: those of the element there)
     const w = from?.n;
     if (w && base instanceof Elem && !ArrayBuffer.isView(base.b) && (o < 0 || o >= w)) { const k = Math.floor(o / w); base = new Elem(base.b, base.o + k); o -= k * w; }
     const q = new PunPtr(base, from, o, p.d, p.size); q.ro = p.ro; return q;
   }
   if (p instanceof ArrWin) return new ArrWin(p.b, p.o + n * p.n, p.n);
+  if (p instanceof PunByte) return $padd(p.p, p.o + n * size, 1);
   if (p === null) return new Addr(n * size);
   if (p instanceof Addr) return $addr(p.a + n * size);
   if (p instanceof Off) return off(p.p, p.o + n * size);
   if (p instanceof Pun) {
-    const f = offField(p.p, n * size); if (f !== null) return f;
+    const f = offField(p.p, n * size);
+    // (a byte of a struct that holds pointers: a byte to copy, ByteOf, or cast, the field at that offset)
+    if (p.n && size === 1 && n > 0 && n < p.n) return new PunByte(p, n, f);
+    if (f !== null) return f;
     // (past the counts of an Rc's or Arc's inner object of a slice or str, shims.rs `allocate_for_ptr`: the value's
     // first element, as std's UniqueRcUninit::data_ptr finds it by offset)
     const q = p.p;
@@ -535,12 +550,21 @@ export function $inField(p, owner, at, n) {
   // (a row's pointer as an element of its outer array, the owner's own array: its address is that already)
   if (p instanceof Elem && owner instanceof Elem && p.b === owner.b) return p;
   const b = p instanceof Elem ? p.b : p;
+  // (the objects it is in, written whole in place from now on, $inPlaceRaw)
+  for (let o = owner; o !== null && typeof o === "object"; o = o instanceof SubField ? o.p : null) { const x = o.$v; if (x !== null && typeof x === "object" && !ArrayBuffer.isView(x) && !Array.isArray(x)) pinned.add(x); }
   if (Array.isArray(b) || ArrayBuffer.isView(b)) fieldOf.set(b, [owner, at, n]);
   // (a typed array's buffer too: a byte view of it, made by a cast, is a different object over the same bytes)
   if (ArrayBuffer.isView(b)) fieldOfBuffer.set(b.buffer, [owner, at, n, b.byteOffset]);
   return p;
 }
 const fieldOfBuffer = new WeakMap();
+// objects with a pointer into one of their array fields: a whole write through a raw pointer goes into them, so that
+// the pointer, which is the array, sees it (cg.rs `store`); other objects are replaced, as std's moves need
+const pinned = new WeakSet();
+export function $inPlaceRaw(p, x) {
+  if (p instanceof Elem && !ArrayBuffer.isView(p.b)) { const old = p.b[p.o]; if (pinned.has(old) && x !== null && typeof x === "object" && old.constructor === x.constructor && old.$set) old.$set(x); else p.b[p.o] = x; return; }
+  p.$v = x;
+}
 const fieldAt = (f) => ($addrOf(f[0], f[2], 1) + f[1]) >>> 0;
 // where an array's elements start: in its owner, if it is a field of one, else in its own range
 const startOf = (b, s, o) => { const f = fieldOf.get(b); return f !== undefined ? fieldAt(f) : arrayBase(b, s, o); };
@@ -661,11 +685,32 @@ export function $fnAt(x) {
 }
 // A pointer that was cast to a type it cannot be read as. Casting it back is fine; using it is not.
 class Pun {
-  constructor(p) { this.p = p; }
-  get $v() { throw new Error("reading one aggregate type as another"); }
-  set $v(x) { throw new Error("writing one aggregate type as another"); }
+  // (`from` and `to`: the layouts of both types, when both are plain, for a Vec's buffer taken over as the other, $vecFrom;
+  // `n`: a struct's size, when this is a byte pointer to it, for copies of it as bytes, ByteOf)
+  constructor(p, from, to, n) { this.p = p; this.from = from; this.to = to; this.n = n; }
+  get $v() { if (this.n) return new ByteOf(this.p.$v, 0, this.n); throw new Error("reading one aggregate type as another"); }
+  set $v(x) { if (this.n) { putByte(this, 0, x); return; } throw new Error("writing one aggregate type as another"); }
 }
-export const $pun = (p) => (p === null || p instanceof Addr || p instanceof Off ? p : p instanceof Pun ? p.p : new Pun(p));
+export const $pun = (p, from, to, n) => (p === null || p instanceof Addr || p instanceof Off ? p : p instanceof Pun ? p.p : new Pun(p, from, to, n));
+// A byte of a struct that holds pointers (a Box, a String), read through a byte pointer to it: it has no value as a
+// number, but copied with the others in order into another such struct's bytes (a hand-written memcpy, A16), the
+// whole struct is copied there when the last arrives, as natively its pointers' bytes are
+class ByteOf {
+  constructor(obj, i, n) { this.obj = obj; this.i = i; this.n = n; }
+  valueOf() { throw new Error("reading a byte of a value that holds pointers: it has no bytes in the JS output"); }
+}
+// byte `o` through pun `p`: a pointer moved off it (a tag in its low bits, map_addr), the field there when cast (`f`),
+// or a byte to copy
+class PunByte extends Off {
+  constructor(p, o, f) { super(p, o); this.f = f; }
+  get $v() { return new ByteOf(this.p.p.$v, this.o, this.p.n); }
+  set $v(x) { putByte(this.p, this.o, x); }
+}
+function putByte(p, i, x) {
+  if (!(x instanceof ByteOf) || x.i !== i || x.n !== p.n || (i > 0 && p.pending !== x.obj)) { p.pending = undefined; throw new Error("writing bytes into a value that holds pointers: only a copy of all of another's, in order, works in the JS output"); }
+  if (i === 0) p.pending = x.obj;
+  if (i === p.n - 1) { p.p.$v = dup(x.obj); p.pending = undefined; }
+}
 // what a raw pointer points at, not yet copied: a pointer object's `$v`; an aggregate or array is its own pointer.
 // The compiler copies it by its type (cg.rs `clone_e`): `ptr::read` of an aggregate is a copy, whichever form the
 // pointer has (an element of an array, a field), while a Box or a reference in it is copied as a pointer
@@ -699,6 +744,15 @@ export function $copyArrs(s, d, n) {
 // (dupe: the elements are a Copy type kept as objects, so each place gets its own; see $copyDup)
 export function $copy(s, d, n, dupe = false) {
   if (n === 0) return;
+  // (all the bytes of a struct that holds pointers, into another's: a copy of it, as natively its pointers' bytes)
+  if (s instanceof Pun && d instanceof Pun && s.n === n && d.n === n) { d.p.$v = dup(s.p.$v); return; }
+  // (whole pointers between arrays of them seen as bytes, `[Box<T>; N]` copied as bytes: the pointers)
+  if (s instanceof PunPtr && d instanceof PunPtr && s.from === $D.ptr && d.from === $D.ptr && s.p instanceof Elem && d.p instanceof Elem && !ArrayBuffer.isView(s.p.b) && !ArrayBuffer.isView(d.p.b) && (s.o | d.o | n) % 4 === 0) {
+    const sb = s.p.b, db = d.p.b, so = s.p.o + s.o / 4, dO = d.p.o + d.o / 4, m = n / 4;
+    if (sb === db && so < dO) for (let i = m - 1; i >= 0; i--) db[dO + i] = sb[so + i];
+    else for (let i = 0; i < m; i++) db[dO + i] = sb[so + i];
+    return;
+  }
   if (s instanceof Elem && d instanceof Elem) {
     const sb = s.b, db = d.b;
     if (ArrayBuffer.isView(sb) && sb.constructor === db.constructor && (!objSlots || (!blockOf.get(sb.buffer)?.vals?.size && !blockOf.get(db.buffer)?.vals?.size))) {
@@ -823,8 +877,16 @@ export class Vec extends Slice {
 }
 export const $cap = (v) => (v instanceof Text && v.js !== null ? Math.max(v.cap, v.len) : v instanceof Vec ? v.room : v.b.length);
 export function $vecFrom(p, cap) {
+  // (the rows of a Vec<[T; N]> as one run, `Vec<[u8; 4]>` as `Vec<u8>`: their elements, copied into a buffer of their own)
+  if (p instanceof Elem && p.o === 0 && rowsOf.has(p.b)) { const r = rowsOf.get(p.b), f = p.b, b = ArrayBuffer.isView(r[0]) ? new r[0].constructor(Math.max(cap ?? 0, f.length)) : new Array(f.length); for (let i = 0; i < f.length; i++) b[i] = f[i]; return new Vec(b, 0); }
   if (p instanceof Elem && p.o === 0) return new Vec(p.b, 0);
   if (p instanceof Addr) return new Vec([], 0);
+  // (a Vec's elements as another plain type of the same size, `Vec<Point>` as `Vec<[i32; 2]>`: each through its bytes)
+  if (p instanceof Pun && p.to && p.p instanceof Elem && p.p.o === 0 && !ArrayBuffer.isView(p.p.b) && p.from.n === p.to.n) {
+    const a = p.p.b, k = new Block(new ArrayBuffer(p.from.n), null), b = new Array(a.length);
+    for (let i = 0; i < a.length; i++) if (a[i] !== undefined) { p.from.set(k, 0, a[i]); b[i] = p.to.get(k, 0); }
+    return new Vec(b, 0);
+  }
   // raw memory from the allocator becomes the Vec's: its elements move into an array of their own
   if (p instanceof BlkPtr && cap !== undefined) {
     const b = p.d.ctor ? new p.d.ctor(cap) : new Array(cap);
@@ -1449,17 +1511,26 @@ export const $vecFromJs = (a) => new Vec(ArrayBuffer.isView(a) ? a.slice() : Arr
 // After a Rust panic reaches JS (a callback that panicked, caught by JS code), Rust's state may be half-changed: under
 // panic = "abort" nothing would ever run again natively. So every later call from JS into Rust fails at once with
 // RustPoisoned, which carries the first panic (DESIGN.md 6, "poison").
+// A JS exception that went through Rust frames (an infallible import or a JS callback that threw) skipped their
+// destructors as a panic does, so it poisons too; an exception Rust throws on purpose (an export's `Err`, a refused
+// argument, `throw_val`: $throwOwn) does not, nor one a fallible import caught.
 export class RustPoisoned extends Error {}
 let poisoned = null;
 const poisonHooks = [];
+let ownThrow;
+export function $throwOwn(v) { ownThrow = v; throw v; }
 function poison(e) {
-  if (poisoned !== null || !(e instanceof RustPanic)) return;
+  if (poisoned !== null) return;
+  if (ownThrow !== undefined && e === ownThrow) { ownThrow = undefined; return; }
+  if (e instanceof Exit || e instanceof RustPoisoned) return;
   poisoned = e;
   for (const h of poisonHooks) { try { h(e); } catch (x) { console.error(x); } }
 }
-function checkPoison() { if (poisoned !== null) throw new RustPoisoned("Rust code panicked earlier, so it does not run again:\n" + poisoned.message); }
-// `onRustPoisoned((panic) => ...)`: called once, when Rust code first panics (a framework shows an error page, say).
-// The RustPanic it gets has the panic's message and Rust location.
+const poisonText = () => (poisoned instanceof RustPanic ? "Rust code panicked earlier, so it does not run again:\n" + poisoned.message
+  : "a JS exception went through Rust code earlier, skipping its cleanup, so it does not run again:\n" + (poisoned?.constructor?.name ?? typeof poisoned) + ": " + (poisoned?.message ?? String(poisoned)));
+function checkPoison() { if (poisoned !== null) throw new RustPoisoned(poisonText()); }
+// `onRustPoisoned((e) => ...)`: called once, when Rust code first panics (a framework shows an error page, say), or a
+// JS exception first goes through it. A panic is a RustPanic, with the panic's message and Rust location.
 export function onRustPoisoned(f) { poisonHooks.push(f); }
 // a Rust closure given to JS (an event handler, a Promise callback)
 export const $entry = (f) => function (...a) {

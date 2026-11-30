@@ -116,6 +116,9 @@ fn foreign(block: Opts, m: ItemForeignMod) -> syn::Result<TokenStream> {
                 let js = global(&js_names[&ident.to_string()]);
                 // an interface with no constructor at run time (a dictionary type) is never an instance
                 let check = lit(&format!("js:= typeof {js} === \"function\" && $0 instanceof {js}"));
+                // `is_type_of = path`: the check for `dyn_into` and arguments, when instanceof is not it (a JS string,
+                // a primitive, is a `JsString` but not `instanceof String`)
+                let is_type_of = match o.get("is_type_of") { Some(f) => { let f: syn::Path = syn::parse_str(&f)?; quote! { fn is_type_of(val: &::wasm_bindgen::JsValue) -> bool { #f(val) } } } None => quote!() };
                 let extends: Vec<syn::Path> = o.all("extends").iter().map(|e| syn::parse_str(e)).collect::<syn::Result<_>>()?;
                 let deref = match (extends.first(), o.has("no_deref")) {
                     (Some(p), false) => quote! { impl #ig ::core::ops::Deref for #ident #tg { type Target = #p; fn deref(&self) -> &#p { ::wasm_bindgen::JsCast::unchecked_ref(self) } } },
@@ -149,6 +152,7 @@ fn foreign(block: Opts, m: ItemForeignMod) -> syn::Result<TokenStream> {
                             unsafe extern "C" { #[link_name = #check] fn __limonite_is(v: &::wasm_bindgen::JsValue) -> bool; }
                             unsafe { __limonite_is(val) }
                         }
+                        #is_type_of
                         fn unchecked_from_js(obj: ::wasm_bindgen::JsValue) -> Self { #ident { obj #marker_init } }
                         fn unchecked_from_js_ref(val: &::wasm_bindgen::JsValue) -> &Self { unsafe { &*(val as *const ::wasm_bindgen::JsValue as *const Self) } }
                     }

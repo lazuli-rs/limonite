@@ -178,3 +178,23 @@ fn key_equality() {
     assert!(k("k") == k("k") && k("k") != k("j"));
     assert!(PropertyKey::sym(&a) != k("x"));
 }
+
+// === between primitives made on either side: const o = {}; o.k = "one"; o.k === "one" → true; 1 === 1.0 → true;
+// NaN === NaN → false; Object.is(NaN, NaN) → true; true === true → true; "1" === 1 → false; ({}) === ({}) → false
+#[test]
+fn strict_eq_of_primitives() {
+    let o = Object::new();
+    o.set(&k("k"), Value::with_eq("one".to_string())).unwrap();
+    o.set(&k("n"), Value::with_eq(1u32)).unwrap();
+    o.set(&k("b"), Value::with_eq(true)).unwrap();
+    let (s, n, b) = (o.get(&k("k")).unwrap(), o.get(&k("n")).unwrap(), o.get(&k("b")).unwrap());
+    assert!(s.strict_eq(&Value::with_eq("one".to_string())) && Value::with_eq("one".to_string()).strict_eq(&s));
+    assert!(!s.strict_eq(&Value::with_eq("two".to_string())));
+    assert!(n.strict_eq(&num(1.0)), "stored u32 === 1.0");
+    assert!(Value::with_eq(1u32).strict_eq(&num(1.0)), "u32 === 1.0");
+    assert!(num(1.0).object_is(&n), "Object.is(1.0, stored u32)");
+    assert!(!num(f64::NAN).strict_eq(&num(f64::NAN)) && num(f64::NAN).object_is(&num(f64::NAN)));
+    assert!(b.strict_eq(&Value::with_eq(true)) && !b.strict_eq(&Value::with_eq(false)));
+    assert!(!Value::with_eq("1".to_string()).strict_eq(&num(1.0)));
+    assert!(!Object::new().to_value().strict_eq(&Object::new().to_value()));
+}

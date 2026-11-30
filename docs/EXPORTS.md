@@ -100,7 +100,15 @@ A panic is different. Under `panic = "abort"` the panic skips destructors, so Ru
 never released). The module is **poisoned**: the panic reaches JS as a `RustPanic`, and every later call of any export
 throws `RustPoisoned`, which carries the first panic. This matches wasm-bindgen's "Module terminated" for wasm hard aborts;
 Dioxus and Leptos on the web keep running on the broken state instead. `onRustPoisoned((panic) => ...)` (from `rt.js`)
-is called once, when it happens, so a framework can show an error page. With unwinding (not built; see
+is called once, when it happens, so a framework can show an error page.
+
+A JS exception that goes through Rust frames, thrown by an infallible import or by a JS callback Rust called, skips
+their destructors in the same way, so it poisons too (DESIGN.md 6; `jscrates/throws`, docs/TORTURE.md T34): the call
+throws it, and later calls throw `RustPoisoned` naming it. What Rust throws on purpose does not poison: an export's
+`Err`, a refused argument, `throw_val` (the drop-in throws them through rt.js `$throwOwn`). Nor does an exception a
+fallible import (`#[wasm_bindgen(catch)]`, js-sys's `Function::call*`) turns into an `Err`. The poisoned state belongs
+to the runtime, one per JS realm: a fresh instance of the module in the same process is not built (DESIGN.md's
+`onFatal: "restart"`); a test runner's tests each start fresh. With unwinding (not built; see
 [DESIGN.md](DESIGN.md) section 6 and [evidence/panic/wasm-unwind-size](evidence/panic/wasm-unwind-size/)) a panic
 would become an ordinary exception and poisoning would remain only for stack overflow.
 

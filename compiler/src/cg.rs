@@ -649,7 +649,10 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             Kind::Raw(i) if cx.ind(i) => { cx.flag_raw(i); if matches!(pl.e, E::Idx(..)) || cx.is_slot(i) && matches!(pl.e, E::Mem(..)) { E::Ref(b(pl.e)) } else { pl.e } }
             Kind::Ref(_) | Kind::Raw(_) => match pl.e {
                 E::Mem(..) | E::Idx(..) => E::Ref(b(pl.e)),
-                e => { if raw || true { E::New("Cell".into(), vec![e]) } else { unreachable!() } }
+                // (into a value reached through a reference that is the value, `&(*o).0` of an `&Option<u8>`: a pointer
+                // to a copy, whose address can't be compared, rt.js `$peq`)
+                e if p.projection.iter().enumerate().any(|(j, x)| matches!(x, ProjectionElem::Deref) && matches!(cx.kind(Place::ty_from(p.local, &p.projection[..j], &self.body.local_decls, cx.tcx).ty), Kind::RefVal(_))) => E::New("Copied".into(), vec![e]),
+                e => E::New("Cell".into(), vec![e]),
             },
             k => return Err(format!("address of {} as {k:?}", pl.ty)),
         };
@@ -764,6 +767,14 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                     cx.flag_set(pl.ty);
                     let s = match cx.kind(cx.peel(pl.ty)) { Kind::Arr(..) => S::Expr(call("$setArr", vec![unarr(pl.e), v])), _ => S::Expr(mcall(pl.e, "$set", vec![v])) };
                     self.cur.push(s);
+                    return Ok(());
+                }
+                // (a struct with an array field, written whole through a raw pointer, an array's element: in place when a
+                // pointer into one of its array fields was made, rt.js `$inPlaceRaw`, as that pointer is the array and
+                // must see the write; only where the program uses addresses)
+                if matches!(cx.kind(src.ty), Kind::Raw(_)) && cx.ref_plan.as_ref().is_some_and(|pl| pl.addrs) && matches!(cx.kind(cx.peel(pl.ty)), Kind::Struct) && !cx.is_slot(pl.ty) && self.has_arr_field(pl.ty, 0) {
+                    cx.flag_set(pl.ty);
+                    self.cur.push(S::Expr(call("$inPlaceRaw", vec![src.e, v])));
                     return Ok(());
                 }
             }
@@ -940,11 +951,18 @@ impl<'a, 'tcx> F<'a, 'tcx> {
         // reading one aggregate type as a different one is not supported: refuse when it is used
         let adt = |t: Ty<'tcx>| t.ty_adt_def().map(|a| a.did());
         match (self.k(from), self.k(to)) {
+            // (both plain, so a Vec's buffer reused as another element type, `Vec::from_raw_parts`, can carry its
+            // elements over through their bytes, rt.js `$vecFrom`)
+            (Kind::Struct, Kind::Arr(..)) | (Kind::Struct, Kind::Struct) if adt(cx.peel(from)) != adt(cx.peel(to)) || !matches!(self.k(to), Kind::Struct) => {
+                return match (self.elem_layout(from), self.elem_layout(to)) { (Some(a), Some(b)) => call("$pun", vec![e, a, b]), _ => call("$pun", vec![e]) }
+            }
             (Kind::Struct, Kind::Arr(..)) | (Kind::Arr(..), Kind::Struct) | (Kind::Struct, Kind::EnumClass) | (Kind::EnumClass, Kind::Struct) => return call("$pun", vec![e]),
             (Kind::Struct, Kind::Struct) if adt(cx.peel(from)) != adt(cx.peel(to)) => return call("$pun", vec![e]),
             (Kind::Struct | Kind::EnumClass, Kind::Num(..) | Kind::Big(..)) | (Kind::Num(..) | Kind::Big(..), Kind::Struct | Kind::EnumClass) if !matches!(self.k(from), Kind::Num(8, ..)) => {
                 // a struct pointer as bytes is usually moved to one of its fields (Arc's `data_ptr`)
                 if matches!(self.k(from), Kind::Struct) { cx.flag(cx.peel(from), |c| c.offs = true) }
+                // (and as bytes to copy, the struct's size: rt.js ByteOf)
+                if matches!(self.k(from), Kind::Struct) && matches!(self.k(to), Kind::Num(8, ..)) { return call("$pun", vec![e, E::Undef, E::Undef, num(cx.layout(from).size.bytes() as u32)]) }
                 return call("$pun", vec![e]);
             }
             _ => {}
@@ -1021,10 +1039,24 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             (Kind::Num(32, false, false), Kind::EnumOpt { ty, .. }) if matches!(self.k(*ty), Kind::Fn) => E::Cond(b(bin("===", e.clone(), num(0))), b(E::Null), b(call("$fnAt", vec![e]))),
             (Kind::Fn, Kind::Num(32, false, false)) => call("$addrOf", vec![e]),
             (Kind::EnumOpt { ty, .. }, Kind::Num(32, false, false)) if matches!(self.k(*ty), Kind::Fn) => call("$addrOf", vec![e]),
+            // (an Option of a reference to a plain value, kept as the value, as an address, `is_null` of its pointer
+            // folded into it: zero for None, else the address of the pointer it makes, `Copied`)
+            (Kind::EnumOpt { ty, .. }, Kind::Num(32, false, false)) if matches!(self.k(*ty), Kind::RefVal(_)) => {
+                let Kind::RefVal(a) = self.k(*ty) else { unreachable!() };
+                E::Cond(b(bin("===", e.clone(), E::Null)), b(num(0)), b(call("$addrOf", cx.addr_args(vec![E::New("Copied".into(), vec![e])], a))))
+            }
             // (a pointer as an Option of a nonzero address, `NonNull::addr`: null is None, otherwise its address)
             (Kind::Raw(a), Kind::EnumOpt { ty, .. }) if matches!(self.k(*ty), Kind::Num(32, false, false)) => call("$optAddr", cx.addr_args(vec![e], *a)),
             (Kind::EnumOpt { ty, .. }, _) if matches!(self.k(*ty), Kind::Raw(_) | Kind::Ref(_)) => self.transmute(e, *ty, to)?,
             (_, Kind::EnumOpt { ty, .. }) if matches!(self.k(*ty), Kind::Raw(_) | Kind::Ref(_)) && matches!(f, Kind::Raw(_)) => self.transmute(e, from, *ty)?,
+            // (an Option of a pointer kept otherwise, a reference to a plain value as the value, a fat pointer, a function:
+            // None is the null pointer, both ways)
+            (Kind::EnumOpt { ty, .. }, Kind::Raw(_) | Kind::Ref(_) | Kind::RefVal(_) | Kind::Slice(_) | Kind::Dyn | Kind::Fn) if matches!(self.k(*ty), Kind::RefVal(_) | Kind::Slice(_) | Kind::Dyn | Kind::Fn) => {
+                E::Cond(b(bin("===", e.clone(), E::Null)), b(E::Null), b(self.transmute(e, *ty, to)?))
+            }
+            (Kind::Raw(_) | Kind::Ref(_) | Kind::RefVal(_) | Kind::Slice(_) | Kind::Dyn | Kind::Fn, Kind::EnumOpt { ty, .. }) if matches!(self.k(*ty), Kind::RefVal(_) | Kind::Slice(_) | Kind::Dyn | Kind::Fn) => {
+                E::Cond(b(bin("===", e.clone(), E::Null)), b(E::Null), b(self.transmute(e, from, *ty)?))
+            }
             // an enum kept as null-or-payload, as its bytes: the niche value for null, else the payload
             (Kind::EnumOpt { some, ty, .. }, Kind::Num(n, _, false)) if *n <= 32 && matches!(self.k(*ty), Kind::Bool | Kind::Num(_, _, false)) && cx.niche_of_null(from, VariantIdx::from_u32(1 - some.as_u32())).is_some() => {
                 let nv = cx.niche_of_null(from, VariantIdx::from_u32(1 - some.as_u32())).unwrap();
@@ -1147,6 +1179,27 @@ impl<'a, 'tcx> F<'a, 'tcx> {
         }
         Some(call("$layout", vec![glob(&cx.class(t)), num(l.size.bytes() as u32), E::Arr(fs)]))
     }
+    /// The bytes of a value of `t` as a whole (rt.js layouts): a plain struct's, or an array of numbers'.
+    fn elem_layout(&self, t: Ty<'tcx>) -> Option<E> {
+        let cx = self.cx; let t = cx.peel(t);
+        match self.k(t) {
+            Kind::Struct => self.byte_layout(t, 0),
+            Kind::Arr(a, n) if matches!(self.k(a), Kind::Num(..) | Kind::Big(..)) && cx.storage(a) != "Array" => Some(call("$arrLayout", vec![glob(&format!("$D.{}", cx.storage(a))), num(n as u32)])),
+            _ => None,
+        }
+    }
+    /// Whether a struct holds an array, in a field or a field's field.
+    fn has_arr_field(&self, t: Ty<'tcx>, depth: u32) -> bool {
+        let cx = self.cx; let t = cx.peel(t);
+        depth < 4 && matches!(self.k(t), Kind::Struct) && cx.sized(t) && cx.fields(t, FIRST_VARIANT).into_iter().any(|(_, ft)| match self.k(ft) { Kind::Arr(..) => true, Kind::Struct => self.has_arr_field(ft, depth + 1), _ => false })
+    }
+    /// An Option of a number up to 32 bits kept as null-or-payload, with a niche for None: that niche's value.
+    fn opt_niche(&self, t: Ty<'tcx>) -> Option<u128> {
+        let cx = self.cx; let t = cx.peel(t);
+        let Kind::EnumOpt { some, ty, .. } = self.k(t) else { return None };
+        if !matches!(self.k(ty), Kind::Num(n, _, false) if n <= 32) { return None }
+        cx.niche_of_null(t, VariantIdx::from_u32(1 - some.as_u32()))
+    }
     /// Reads a plain struct of numbers, pointers and byte arrays out of bytes.
     fn struct_from_bytes(&self, e: E, t: Ty<'tcx>) -> R<E> {
         let t = self.cx.peel(t);
@@ -1159,6 +1212,8 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                 Kind::Num(..) | Kind::Big(..) | Kind::Bool | Kind::EnumNum => call("$rdBytes", vec![e.clone(), num(o), glob(&format!("$D.{}", if self.k(ft) == Kind::Bool { "bool" } else { cx.storage(ft) }))]),
                 Kind::Raw(_) | Kind::Ref(_) if sz == 4 => call("$addr", vec![call("$rdBytes", vec![e.clone(), num(o), glob("$D.Uint32Array")])]),
                 Kind::Arr(x, _) if cx.layout(x).size.bytes() == 1 => mcall(e.clone(), "slice", vec![num(o), num(o + sz)]),
+                // (an Option of a nonzero number, null or the payload: None where the niche value is)
+                Kind::EnumOpt { ty, .. } if self.opt_niche(ft).is_some() => call("$unNiche", vec![call("$rdBytes", vec![e.clone(), num(o), glob(&format!("$D.{}", cx.storage(ty)))]), num(self.opt_niche(ft).unwrap() as u32)]),
                 k => return Err(format!("bytes as {t}: field {ft} ({k:?})")),
             });
         }
@@ -1176,6 +1231,7 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                 Kind::Num(..) | Kind::Big(..) | Kind::Bool | Kind::EnumNum => E::Arr(vec![glob(&format!("$D.{}", if self.k(ft) == Kind::Bool { "bool" } else { cx.storage(ft) })), v]),
                 Kind::Raw(a) | Kind::Ref(a) => E::Arr(vec![glob("$D.Uint32Array"), call("$addrOf", cx.addr_args(vec![v], a))]),
                 Kind::Arr(..) => E::Arr(vec![E::Null, v]),
+                Kind::EnumOpt { ty, .. } if self.opt_niche(ft).is_some() => E::Arr(vec![glob(&format!("$D.{}", cx.storage(ty))), E::Cond(b(bin("===", v.clone(), E::Null)), b(num(self.opt_niche(ft).unwrap() as u32)), b(v))]),
                 k => return Err(format!("{t} as bytes: field {ft} ({k:?})")),
             }]));
         }

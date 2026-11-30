@@ -1,29 +1,10 @@
 {
  "crate": "regex",
  "version": "1.13.2",
- "limonite": "f452e2b",
+ "limonite": "13b3980",
  "date": "2026-11-30",
  "native": 64,
- "same": 61,
+ "same": 64,
  "hostOnly": 0,
- "differences": [
-  {
-   "test": "regression_fuzz::big_regex_fails_to_compile",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "error in the JS output, not a Rust panic: Error: cannot make a slice of 512 from this pointer"
-  },
-  {
-   "test": "suite_bytes::default",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "error in the JS output, not a Rust panic: Error: cannot make a slice of 512 from this pointer"
-  },
-  {
-   "test": "suite_string::default",
-   "native": "ok",
-   "js": "FAILED",
-   "why": "error in the JS output, not a Rust panic: Error: cannot make a slice of 512 from this pointer"
-  }
- ]
+ "differences": []
 }

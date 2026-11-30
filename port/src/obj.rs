@@ -253,10 +253,14 @@ impl Value {
         }
         self.to_number_if_number()
     }
-    /// JS's `===`
+    /// JS's `===`: strings, numbers and booleans by value, whichever side made them (a JS string from JS against a
+    /// Rust `String`, a `u32` against an `f64`; `NaN` is not itself); anything else by identity, or its type's `eq`
     pub fn strict_eq(&self, other: &Value) -> bool {
-        match (self.eq, other.eq) {
-            (Some(f), Some(_)) if self.ty == other.ty => f(self, other),
+        if let (Some(f), Some(_)) = (self.eq, other.eq) { if self.ty == other.ty { return f(self, other) } }
+        if let (Some(a), Some(b)) = (self.js_number(), other.js_number()) { return a == b }
+        match (self.type_of(), other.type_of()) {
+            ("string", "string") => self.as_string() == other.as_string(),
+            ("boolean", "boolean") => self.truthy() == other.truthy(),
             _ => self.same(other),
         }
     }

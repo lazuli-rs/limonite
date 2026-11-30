@@ -242,7 +242,7 @@ extern "C" {
     #[wasm_bindgen(method)]
     pub fn catch(this: &Promise<T, E>, on_rejected: &Function) -> Promise;
 
-    #[wasm_bindgen(extends = Object, js_name = String)]
+    #[wasm_bindgen(extends = Object, js_name = String, is_type_of = JsValue::is_string)]
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub type JsString;
     #[wasm_bindgen(method, getter)]
@@ -251,13 +251,36 @@ extern "C" {
     pub fn to_upper_case(this: &JsString) -> JsString;
     #[wasm_bindgen(method, js_name = toLowerCase)]
     pub fn to_lower_case(this: &JsString) -> JsString;
+    #[wasm_bindgen(method)]
+    pub fn concat(this: &JsString, other: &JsValue) -> JsString;
+    /// the UTF-16 unit at `i` (NaN past the end, as in JS)
+    #[wasm_bindgen(method, js_name = charCodeAt)]
+    pub fn char_code_at(this: &JsString, i: u32) -> f64;
 
     #[wasm_bindgen(extends = Object)]
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub type Map;
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Map;
+    #[wasm_bindgen(method)]
+    pub fn get(this: &Map, key: &JsValue) -> JsValue;
+    #[wasm_bindgen(method)]
+    pub fn set(this: &Map, key: &JsValue, value: &JsValue) -> Map;
+    #[wasm_bindgen(method)]
+    pub fn has(this: &Map, key: &JsValue) -> bool;
+    #[wasm_bindgen(method)]
+    pub fn delete(this: &Map, key: &JsValue) -> bool;
+    #[wasm_bindgen(method)]
+    pub fn clear(this: &Map);
+    #[wasm_bindgen(method, getter)]
+    pub fn size(this: &Map) -> u32;
+
+    #[wasm_bindgen(extends = Object, is_type_of = is_number)]
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub type Number;
     #[wasm_bindgen(method, js_name = valueOf)]
     pub fn value_of(this: &Number) -> f64;
-    #[wasm_bindgen(extends = Object)]
+    #[wasm_bindgen(extends = Object, is_type_of = is_boolean)]
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub type Boolean;
     #[wasm_bindgen(method, js_name = valueOf)]
@@ -306,6 +329,10 @@ extern "C" {
     static GLOBAL: Object;
 }
 
+// as js-sys: a JS number or boolean, primitive or not, is a `Number` or `Boolean`
+fn is_number(v: &JsValue) -> bool { v.as_f64().is_some() || Number::instanceof(v) }
+fn is_boolean(v: &JsValue) -> bool { v.as_bool().is_some() || Boolean::instanceof(v) }
+
 /// The global object (`globalThis`).
 pub fn global() -> Object { GLOBAL.with(Clone::clone) }
 
@@ -336,7 +363,13 @@ impl From<JsString> for String { fn from(s: JsString) -> String { JsValue::from(
 impl core::fmt::Display for JsString { fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result { f.write_str(&String::from(self.clone())) } }
 impl PartialEq<str> for JsString { fn eq(&self, o: &str) -> bool { String::from(self.clone()) == o } }
 impl PartialEq<&str> for JsString { fn eq(&self, o: &&str) -> bool { String::from(self.clone()) == *o } }
-impl JsString { pub fn as_string(&self) -> Option<String> { JsValue::from(self.clone()).as_string() } }
+impl JsString {
+    pub fn as_string(&self) -> Option<String> { JsValue::from(self.clone()).as_string() }
+    /// its UTF-16 units, as JS sees them (lone surrogates too)
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = u16> + DoubleEndedIterator + '_ { (0..self.length()).map(move |i| self.char_code_at(i) as u16) }
+    /// whether it has no lone surrogates, so converting it to a `String` loses nothing
+    pub fn is_valid_utf16(&self) -> bool { core::char::decode_utf16(self.iter()).all(|c| c.is_ok()) }
+}
 impl From<f64> for Number { fn from(n: f64) -> Number { Number::unchecked_from_js(JsValue::from_f64(n)) } }
 impl From<bool> for Boolean { fn from(b: bool) -> Boolean { Boolean::unchecked_from_js(JsValue::from_bool(b)) } }
 
