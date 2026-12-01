@@ -265,15 +265,31 @@ if (cmd === "size") {
   }
 } else if (cmd === "test") {
   let bad = 0;
+  // LIMONITE_TEST_JOBS=n: each binary's tests split between n processes at once (each runs every n-th test, rt.js
+  // $testMain), their outputs printed one after another when all have finished; libtest's threads, as processes
+  const shards = Math.max(1, Number.parseInt(process.env.LIMONITE_TEST_JOBS ?? "1", 10) || 1);
+  // a test that never finishes must not stall everything: the binary gets a time limit
+  const limit = Number(process.env.LIMONITE_TEST_TIMEOUT ?? 300) * 1000;
+  const timedOut = (f) => console.log(`\nlimonite: ${path.basename(f)} did not finish in ${limit / 1000} s; the test named last above is the one still running (LIMONITE_TEST_TIMEOUT sets the limit)`);
   for (const f of files) {
     console.log(`\n     Running ${path.relative(process.cwd(), f)}`);
-    // a test that never finishes must not stall everything: the binary gets a time limit
-    const limit = Number(process.env.LIMONITE_TEST_TIMEOUT ?? 300) * 1000;
-    const t = spawnSync("node", [f, ...args], { stdio: "inherit", cwd: process.cwd(), timeout: limit });
-    if (t.error?.code === "ETIMEDOUT") console.log(`\nlimonite: ${path.basename(f)} did not finish in ${limit / 1000} s; the test named last above is the one still running (LIMONITE_TEST_TIMEOUT sets the limit)`);
-    if (t.status !== 0) bad++;
+    if (shards === 1) {
+      const t = spawnSync("node", [f, ...args], { stdio: "inherit", cwd: process.cwd(), timeout: limit });
+      if (t.error?.code === "ETIMEDOUT") timedOut(f);
+      if (t.status !== 0) bad++;
+      continue;
+    }
+    const runs = await Promise.all(Array.from({ length: shards }, (_, k) => new Promise((done) => {
+      const c = spawn("node", [f, ...args], { cwd: process.cwd(), env: { ...process.env, LIMONITE_TEST_SHARD: `${k}/${shards}` } });
+      let out = "", late = false;
+      c.stdout.on("data", (d) => (out += d)); c.stderr.on("data", (d) => (out += d));
+      const timer = setTimeout(() => { late = true; c.kill("SIGKILL"); }, limit);
+      c.on("close", (code) => { clearTimeout(timer); done({ out, code, late }); });
+    })));
+    for (const r of runs) { process.stdout.write(r.out); if (r.late) timedOut(f); if (r.code !== 0) bad++; }
   }
-  process.exit(bad ? 101 : 0);
+  // (not process.exit: to a pipe, the output just written would be cut short; the process ends once it is out)
+  process.exitCode = bad ? 101 : 0;
 } else if (cmd === "build") {
   console.error(files.map((f) => "wrote " + path.relative(process.cwd(), f)).join("\n"));
   if (policy) {

@@ -23,6 +23,8 @@
 // * --jobs N: crates surveyed at once (default: half the CPU cores). Each has its own work folder, logs and result;
 //   cargo's own parallelism is shared between them. Most of a crate's time is single-threaded (the backend compiles a
 //   test binary on one thread, and its tests run one after another under Node), so this is what fills the cores.
+//   Each test binary's tests are split between processes (limonite test's LIMONITE_TEST_JOBS), the crate's share of
+//   the cores; the slowest crates (the last run's survey/target/timings.json) start first.
 //   Beside others a crate's test binaries get `LIMONITE_TEST_TIMEOUT` of 300 s times N (unless it is set) and its run
 //   twice the time; one that still times out with tests not run is surveyed again alone at the end, and its output
 //   line says so, so that a loaded machine doesn't show up as a regression.
@@ -100,6 +102,13 @@ const reasons = (text) => {
 // a result as committed: without the machine's own paths (cargo's registry, this checkout) in its messages, which would
 // name the user's home folder and differ between machines
 const resultText = (r) => JSON.stringify(r, null, 1).replace(/[^"\s]*\/registry\/src\/[^/"\s]+\//g, "<registry>/").replaceAll(root + "/", "<limonite>/") + "\n";
+// how long each crate took, for scheduling the next run and finding where the time goes (survey/target/timings.json,
+// not committed: a machine's own): wall time of the native side and of the JS side, and of the JS side's build (cargo's
+// "Finished ... in"), the rest being its tests' run
+const timingsFile = path.join(here, "target/timings.json");
+const timings = fs.existsSync(timingsFile) ? JSON.parse(fs.readFileSync(timingsFile, "utf8")) : {};
+function timing(name, t) { timings[name] = { ...t, date: new Date().toISOString() }; fs.mkdirSync(path.dirname(timingsFile), { recursive: true }); fs.writeFileSync(timingsFile, JSON.stringify(timings, null, 1) + "\n"); }
+const buildTime = (text) => [...text.matchAll(/Finished `[^`]+` profile .*? in (?:(\d+)m )?([\d.]+)s/g)].reduce((a, m) => a + ((+m[1] || 0) * 60 + +m[2]) * 1000, 0);
 // the machine the native side ran on (`linux-x64`, `darwin-arm64`): some tests exist only on some (an entry's `hosts`)
 const HOST = `${os.platform()}-${os.arch()}`;
 const hostOnlyTest = (k) => /(^|::)(aarch64|x86_64|x86|neon|sse2|avx2|specialized::aarch64)(::|$)/.test(k);
@@ -218,6 +227,9 @@ if (fromLogs) {
     // (beside others, cargo's jobs shared, and each test binary given more time: it runs on a share of the machine)
     const shared = jobs > 1 && !alone;
     const loadEnv = shared ? { CARGO_BUILD_JOBS: cargoJobs, ...(process.env.LIMONITE_TEST_TIMEOUT ? {} : { LIMONITE_TEST_TIMEOUT: String(300 * jobs) }) } : {};
+    // (each test binary's tests split between processes, a crate's share of the cores: limonite test's
+    // LIMONITE_TEST_JOBS; alone, all of them)
+    const testJobs = { LIMONITE_TEST_JOBS: process.env.LIMONITE_TEST_JOBS ?? String(Math.max(1, Math.round(os.availableParallelism() / (shared ? jobs : 1)))) };
     const run = (cmd, args, env = {}) => runAsync(cmd, args, { cwd: dir, timeout: 2400000 * (shared ? 2 : 1), env: { ...process.env, ...loadEnv, ...env, CARGO_TERM_COLOR: "never" } });
     for (const t of stubFiles[name] ?? []) { const f = path.join(dir, t); if (!fs.existsSync(f)) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, "// not in the published package: see stubFiles in survey/suites.mjs\n"); } }
     // emptied rather than deleted: the published manifest may name the file as a test target
@@ -232,11 +244,14 @@ if (fromLogs) {
     const capped = capLints.includes(name);
     const nflags = [...(capped ? ["--cap-lints=warn"] : []), ...(nativeFlags[name] ?? [])];
     const lints = nflags.length ? { CARGO_ENCODED_RUSTFLAGS: nflags.join("\x1f") } : {}, jsLints = capped ? { LIMONITE_RUSTFLAGS: "--cap-lints=warn" } : {};
+    const t0 = Date.now();
     const native = await run("cargo", ["+nightly-2026-11-24", "test", "--release", "--tests", "--no-fail-fast", ...feats], { CARGO_TARGET_DIR: path.join(dir, "target/native"), ...lints });
+    const t1 = Date.now();
     const nativeText = native.stdout + native.stderr;
     fs.writeFileSync(path.join(dir, "native.log"), nativeText);
-    const js = want_js(nativeText) ? await run("node", [path.join(root, "bin/limonite.mjs"), "test", "--no-fail-fast", ...feats], jsLints) : null;
+    const js = want_js(nativeText) ? await run("node", [path.join(root, "bin/limonite.mjs"), "test", "--no-fail-fast", ...feats], { ...jsLints, ...testJobs }) : null;
     if (js) fs.writeFileSync(path.join(dir, "js.log"), js.stdout + js.stderr);
+    timing(name, { native: t1 - t0, js: Date.now() - t1, jsBuild: js ? buildTime(js.stdout + js.stderr) : 0, shared });
     const jsText = js ? js.stdout + js.stderr : null;
     const timedOut = js?.error?.code === "ETIMEDOUT" || js?.timedOut === true;
     const result = compare(name, v, nativeText, jsText, timedOut);
@@ -253,7 +268,10 @@ if (fromLogs) {
     console.log(`${name}: ${result.problem ?? `${result.same} of ${result.native} same`}${alone && jobs > 1 ? " (surveyed alone, after timing out beside others)" : ""}`);
   };
   if (jobs > 1) console.log(`surveying ${names.length} crates, ${jobs} at once`);
-  const queue = [...names];
+  // the slowest crates first (the last run's timings; a crate not timed yet before those), so that the run's end
+  // isn't one long crate alone
+  const cost = (n) => (timings[n] ? timings[n].native + timings[n].js : 1e12);
+  const queue = [...names].sort((a, b) => cost(b) - cost(a));
   await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async () => { for (let n; (n = queue.shift()) !== undefined; ) await surveyOne(n); }));
   for (const n of retry) await surveyOne(n, true);
 }

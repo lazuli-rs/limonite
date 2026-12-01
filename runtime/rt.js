@@ -1611,7 +1611,11 @@ export function $testMain(tests) {
   const opt = new Set(argv.filter((a) => a.startsWith("--"))), filters = argv.filter((a) => !a.startsWith("-"));
   const name = (t) => { let n = t.desc.name._0; if (n && n._0 !== undefined) n = n._0; return $str(n); };
   const all = Array.from({ length: tests.len }, (_, i) => tests.b[tests.o + i]);
-  const picked = all.filter((t) => !filters.length || filters.some((f) => (opt.has("--exact") ? name(t) === f : name(t).includes(f))));
+  let picked = all.filter((t) => !filters.length || filters.some((f) => (opt.has("--exact") ? name(t) === f : name(t).includes(f))));
+  // LIMONITE_TEST_SHARD=k/n: every n-th test from the k-th, one of n processes running a binary's tests between them
+  // (`limonite test` with LIMONITE_TEST_JOBS: libtest runs them on threads, the JS output in one process at a time)
+  const shard = globalThis.process?.env?.LIMONITE_TEST_SHARD?.match(/^(\d+)\/(\d+)$/);
+  if (shard) picked = picked.filter((_, i) => i % +shard[2] === +shard[1]);
   console.log(`\nrunning ${picked.length} test${picked.length === 1 ? "" : "s"}`);
   let passed = 0, ignored = 0, js = 0;
   const failed = [];
