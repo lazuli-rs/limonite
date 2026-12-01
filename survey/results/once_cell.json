@@ -1,8 +1,9 @@
 {
  "crate": "once_cell",
  "version": "1.21.4",
- "limonite": "13b3980",
- "date": "2026-11-30",
+ "limonite": "bf8b9fe",
+ "date": "2026-12-01",
+ "host": "linux-x64",
  "native": 81,
  "same": 58,
  "hostOnly": 0,

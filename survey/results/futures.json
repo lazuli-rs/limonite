@@ -1,8 +1,9 @@
 {
  "crate": "futures",
  "version": "0.3.34",
- "limonite": "13b3980",
- "date": "2026-11-30",
+ "limonite": "bf8b9fe",
+ "date": "2026-12-01",
+ "host": "linux-x64",
  "native": 237,
  "same": 197,
  "hostOnly": 0,

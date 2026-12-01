@@ -1,8 +1,9 @@
 {
  "crate": "winnow",
  "version": "0.7.15",
- "limonite": "13b3980",
- "date": "2026-11-30",
+ "limonite": "bf8b9fe",
+ "date": "2026-12-01",
+ "host": "linux-x64",
  "native": 310,
  "same": 0,
  "hostOnly": 0,
@@ -1558,5 +1559,5 @@
    "js": "not run"
   }
  ],
- "problem": "JS build fails: error[E0433]: cannot find `unix` in `os` --> <registry>/snapbox-0.6.21/src/dir/ops.rs:139:14 |"
+ "problem": "JS build fails: error[E0425]: cannot find value `PATH_SEPARATOR` in this scope --> <registry>/term-transcript-0.2.0/src/shell/mod.rs:193:31 |"
 }

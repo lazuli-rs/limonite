@@ -1,8 +1,8 @@
 {
  "crate": "toml",
  "version": "0.8.23",
- "limonite": "13b3980",
- "date": "2026-11-30",
+ "limonite": "bf8b9fe",
+ "date": "2026-12-01",
  "native": 0,
  "same": 0,
  "hostOnly": 0,

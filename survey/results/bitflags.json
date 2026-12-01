@@ -1,8 +1,9 @@
 {
  "crate": "bitflags",
  "version": "2.13.2",
- "limonite": "13b3980",
- "date": "2026-11-30",
+ "limonite": "bf8b9fe",
+ "date": "2026-12-01",
+ "host": "linux-x64",
  "native": 54,
  "same": 54,
  "hostOnly": 0,
