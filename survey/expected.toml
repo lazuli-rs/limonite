@@ -8,6 +8,8 @@
 # category = "threads"             # threads | unwinding | pointer-width | filesystem | processes | ...
 # reason = "..."                   # one or two sentences: why it differs and why that is expected
 # link = "docs/PROTOTYPE.md#..."   # optional: where it is discussed
+# hosts = ["linux"]                # optional: tests that exist natively only on these machines (`linux`, `x64`,
+#                                  # `darwin-arm64`: parts of the result's host); elsewhere the entry is not stale
 
 [[difference]]
 crate = "anyhow"
@@ -278,3 +280,24 @@ crate = "winnow"
 tests = ["*"]
 category = "test-dependency"
 reason = "Its tests depend on snapbox, which calls std::os::unix::fs::symlink on every target but Windows and so doesn't build for wasm32: no test of winnow's builds for JS."
+
+[[difference]]
+crate = "chrono"
+tests = ["try_verify_against_date_command_format"]
+category = "processes"
+reason = "The test is #[cfg(target_os = \"linux\")] and runs the `date` command: natively on Linux only, and left out of the JS build."
+hosts = ["linux"]
+
+[[difference]]
+crate = "crc32fast"
+tests = ["specialized::pclmulqdq::*"]
+category = "platform"
+reason = "Tests of the x86 PCLMULQDQ code path: natively on x86 machines only; the JS build has no such CPU features."
+hosts = ["x64", "ia32"]
+
+[[difference]]
+crate = "rand"
+tests = ["distr::integer::tests::x86_integers"]
+category = "platform"
+reason = "The test is #[cfg(any(target_arch = \"x86\", target_arch = \"x86_64\"))]: natively on x86 machines only."
+hosts = ["x64", "ia32"]

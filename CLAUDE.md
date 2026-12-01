@@ -18,7 +18,8 @@ Run what a change could affect before calling it done, and say what you ran:
   node harness/run.mjs`; `cargo +stable build` in `cli/` after changing it (release/README.md);
 * the crate survey, for changes that can move it: `node survey/suites.mjs <crate> ...` for the crates concerned, then
   `node survey/suites.mjs --report --strict`. Every difference must stay explained in `survey/expected.toml`; a new one
-  is a bug to fix or, with its reason, a known difference to list. Never list one to make a number look better;
+  is a bug to fix or, with its reason, a known difference to list. Never list one to make a number look better.
+  The weekly survey runs on Linux: `survey/linux.sh <crate> ...` (Docker) shows locally what differs there;
 * Lazuli is Limonite's biggest user: when the change touches the output or `port/`, run lazuli's checks against this
   checkout too. Lazuli uses releases (limonite-port from crates.io, the installed `limonite`), so point it here:
   `LIMONITE=$PWD/bin/limonite.mjs node ../lazuli/harness/check.mjs examples`, and for `port/` changes a

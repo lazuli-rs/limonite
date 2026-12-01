@@ -13,7 +13,10 @@
 // * --report: no runs; the report again from the results (after editing expected.toml). --strict: exit 1 when a
 //   difference is unexplained or an entry is stale (CI).
 // * The native run is on the host (64-bit): a test that depends on the pointer width can differ for that reason
-//   alone; expected.toml says so of each (category "pointer-width").
+//   alone; expected.toml says so of each (category "pointer-width"). The host's OS and CPU decide which tests exist
+//   natively too (Linux-only, x86-only): each result records its host, and an expected.toml entry for such tests says
+//   on which (`hosts`). The weekly survey (survey.yml) runs on Linux x86-64; survey/linux.sh runs crates on Linux
+//   locally, in a container, and the workflow takes crates by hand (`gh workflow run survey.yml -f crates="..."`).
 // * Both runs are release builds (no debug assertions, no overflow checks), as limonite builds the JS: a test that
 //   exists only with debug assertions, or checks an overflow panic, is absent or the same on both sides.
 // * LIMONITE_SURVEY_WORK: the work folder (default survey/target/suites), several gigabytes of builds.
@@ -49,7 +52,12 @@ const registry = fs.existsSync(registrySrc) ? fs.readdirSync(registrySrc).map((d
 // outcome of every test, from libtest's output: name -> ok | FAILED | ignored
 const outcomes = (text) => {
   const m = new Map();
-  for (const [, n, o] of text.matchAll(/^test (\S+)(?: - should panic)? \.\.\. (ok|FAILED|ignored)/gm)) { let k = n, i = 2; while (m.has(k)) k = `${n}#${i++}`; m.set(k, o); }
+  for (const [, n, o] of text.matchAll(/^test (\S+)(?: - should panic)? \.\.\. (ok|FAILED|ignored)/gm)) {
+    // (not trybuild's own lines, `test tests/ui/x.rs ... ok`: files of one libtest test, `ui`, that its compile-fail
+    // checks print in libtest's shape; plain on CI, coloured on a terminal. A libtest name has no `/`)
+    if (n.includes("/")) continue;
+    let k = n, i = 2; while (m.has(k)) k = `${n}#${i++}`; m.set(k, o);
+  }
   return m;
 };
 const unusedDevDeps = { futures: ["tokio"] };
@@ -61,6 +69,10 @@ const missingDevDeps = { futures: ["futures-test"], nom: ["nom-language@0.1"], f
 // drop-in stands in for it)
 // crates whose own `deny` lints reject this nightly (a deprecation, a new lint): both runs cap lints at warnings
 const capLints = ["lazy_static"];
+// flags for a crate's native build. nom's tests pull in rustix 0.37 (its published Cargo.lock; tempfile through
+// proptest): on Linux, rustix's build script sees a nightly and puts `rustc_` attributes in its linux_raw backend,
+// which the pinned nightly rejects; `rustix_use_libc` picks its libc backend, the one macOS builds anyway
+const nativeFlags = { nom: ["--cfg=rustix_use_libc"] };
 // crates whose published package has no tests: listed, not run
 const noTests = { serde: "its published package has no tests (they live in its repository's workspace)", toml: "its published package has no tests (they live in its repository's workspace)" };
 // files a published package leaves out though its tests name them: an empty one in their place (regex's
@@ -85,6 +97,8 @@ const reasons = (text) => {
   }
   return { get: (k) => { const [, base, n] = k.match(/^(.*?)(?:#(\d+))?$/); return m.get(base)?.[n ? n - 1 : 0] } };
 };
+// the machine the native side ran on (`linux-x64`, `darwin-arm64`): some tests exist only on some (an entry's `hosts`)
+const HOST = `${os.platform()}-${os.arch()}`;
 const hostOnlyTest = (k) => /(^|::)(aarch64|x86_64|x86|neon|sse2|avx2|specialized::aarch64)(::|$)/.test(k);
 /** A crate's result from its two runs' output (`jsText` null: not run, as when no test ran natively) */
 function compare(name, v, nativeText, jsText, timedOut) {
@@ -92,7 +106,7 @@ function compare(name, v, nativeText, jsText, timedOut) {
   // tests of the host CPU's own code paths (memchr's aarch64 NEON, x86 SSE) exist only in the native build
   const hostOnly = [...want.keys()].filter(hostOnlyTest);
   for (const k of hostOnly) want.delete(k);
-  const result = { crate: name, version: v, limonite: commit, date: new Date().toISOString().slice(0, 10), native: want.size, same: 0, hostOnly: hostOnly.length, differences: [] };
+  const result = { crate: name, version: v, limonite: commit, date: new Date().toISOString().slice(0, 10), host: HOST, native: want.size, same: 0, hostOnly: hostOnly.length, differences: [] };
   if (want.size === 0) { result.problem = "no tests run natively: " + ((nativeText.match(/^error(\[\w+\])?: [^\n]*/m) ?? [""])[0].slice(0, 160)); return result }
   const got = outcomes(jsText ?? "");
   if (got.size === 0) result.problem = timedOut ? "JS build too slow: no result within 40 minutes, including building every dependency"
@@ -213,7 +227,8 @@ if (fromLogs) {
     }
     // (natively through cargo's own variable; for JS through limonite's, which adds to the backend's flags)
     const capped = capLints.includes(name);
-    const lints = capped ? { CARGO_ENCODED_RUSTFLAGS: "--cap-lints=warn" } : {}, jsLints = capped ? { LIMONITE_RUSTFLAGS: "--cap-lints=warn" } : {};
+    const nflags = [...(capped ? ["--cap-lints=warn"] : []), ...(nativeFlags[name] ?? [])];
+    const lints = nflags.length ? { CARGO_ENCODED_RUSTFLAGS: nflags.join("\x1f") } : {}, jsLints = capped ? { LIMONITE_RUSTFLAGS: "--cap-lints=warn" } : {};
     const native = await run("cargo", ["+nightly-2026-11-24", "test", "--release", "--tests", "--no-fail-fast", ...feats], { CARGO_TARGET_DIR: path.join(dir, "target/native"), ...lints });
     const nativeText = native.stdout + native.stderr;
     fs.writeFileSync(path.join(dir, "native.log"), nativeText);
@@ -241,7 +256,8 @@ if (fromLogs) {
 }
 
 // --- the report: every difference sorted by survey/expected.toml ---
-// expected.toml: [[difference]] entries with crate, tests (names, `*` for any text), category, reason, link (optional)
+// expected.toml: [[difference]] entries with crate, tests (names, `*` for any text), category, reason, link (optional),
+// hosts (optional: the machines where those tests exist natively, as `linux`, `x64`, `darwin-arm64`)
 const expected = parseEntries(fs.existsSync(path.join(here, "expected.toml")) ? fs.readFileSync(path.join(here, "expected.toml"), "utf8") : "");
 const glob = (p) => new RegExp("^" + p.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
 const results = fs.existsSync(resultsDir) ? fs.readdirSync(resultsDir).filter((f) => f.endsWith(".json")).sort().map((f) => JSON.parse(fs.readFileSync(path.join(resultsDir, f), "utf8"))) : [];
@@ -258,7 +274,9 @@ for (const r of results) {
     byCategory.set(expected[i].category, (byCategory.get(expected[i].category) ?? 0) + 1);
   }
 }
-const stale = expected.filter((_, i) => !used.has(i));
+// (an entry for tests that exist natively only on some machines, `hosts`, is not stale where its crate ran on another)
+const ranOn = (e) => results.filter((r) => r.crate === e.crate).some((r) => !e.hosts || e.hosts.some((h) => (r.host ?? "").includes(h)));
+const stale = expected.filter((e, i) => !used.has(i) && ranOn(e));
 const diffs = total - totalSame, explained = diffs - unexplained.length;
 const pct = (a, b) => (b ? (a * 100 / b).toFixed(1) : "0.0") + "%";
 let md = `# The crate survey\n\nGenerated by \`node survey/suites.mjs\` from survey/results and survey/expected.toml: do not edit.\n\n`;
