@@ -1,38 +1,41 @@
 # Limonite
 
-**A Rust to JavaScript compiler that keeps Rust's behaviour.** Limonite compiles Rust to readable ES modules. Existing
-crates run unchanged and pass their own tests. Code that must be fast goes to WebAssembly in the same build, and
-browser features come as explicit, portable types rather than changes to `std`.
+**Rust that runs as JavaScript, for porting JS frameworks and libraries to Rust.** Limonite compiles Rust to readable
+ES modules. Write a library against `port` (portable types that are the real JS built-ins on the web: objects, `Map`,
+promises, timers, `fetch`; and Rust implementations natively), and the same code runs natively on every platform and
+as plain JavaScript in the browser. [Lazuli](https://github.com/lazuli-rs/lazuli), a UI framework whose reactive core is
+ported from Solid (and passes Solid's own tests), is built this way.
 
-> Early: 0.1.0 is the first release. Prebuilt for macOS on Apple silicon and Linux (x86-64, arm64).
+> **Preview.** Limonite is experimental: use it to try things out, not in production. Versions are 0.x, and anything
+> can change between releases, `port`'s API included. Prebuilt for macOS on Apple silicon and Linux (x86-64, arm64);
+> not for Windows yet.
 
-## Why another one
+## What it's for
 
-Compiling Rust to JS means choosing what to do where Rust and JS disagree: hash-map ordering, integer overflow,
-`String` versus a JS string, when a future runs, when a value is dropped. Limonite always picks Rust's answer:
-
-* **`std` behaves as documented.** A `HashMap` is Rust's `HashMap`, a `u64` is 64 bits, drops happen when Rust says.
-  That is what lets crates run as they are: their tests pass compiled to JS as they do natively.
-* **Speed where it matters, from WebAssembly.** Rust kept faithful in JS is slower than idiomatic JS. Code that has to
-  be fast is marked `#[wasm]` and compiled to WebAssembly in the same build, callable from the JS side
-  (`crates/limonite-wasm`).
-* **Browser features are explicit.** `port` (published as `limonite-port`) has types that are the real JS built-ins on
-  the web and Rust implementations natively: `Map`, `fetch`, promises, timers. You choose them; `std` is never swapped
-  out underneath you.
+* **The web side of a portable library, close to hand-written JS.** Code written against `port` compiles to JS that
+  uses JS's own objects, strings and event loop. Making that output as small and fast as the JavaScript it replaces
+  is the main goal of the work ahead.
+* **Rust's behaviour, always.** Where Rust and JS disagree (hash-map ordering, integer overflow, `String` versus a JS
+  string, when a value is dropped), Limonite picks Rust's answer: `std` behaves as documented. So `std` and existing
+  crates run unchanged, as an emulation: correct, their own test suites pass (below), but bigger and slower than code
+  written against `port`. Use them where you need them; on the web, prefer `port`.
+* **Speed from WebAssembly.** Code that JS can't run fast enough is marked `#[wasm]` and compiled to WebAssembly in
+  the same build, callable from the JS side (`crates/limonite-wasm`).
+* **Loud failures.** What can't work in JS (threads, processes, sockets, the file system, catching a panic) fails at
+  the point of use with a clear error, and `limonite build` warns about it ahead of time. Nothing runs "sort of".
 
 ## Where it stands
 
-* 111 test programs print exactly what their native builds print (`harness/run.mjs`).
-* Popular crates' own test suites, compiled to JS: 13,745 of 14,236 tests (96.6%) over 53 crates have the same
-  outcome as native (November 28, 2026). Every difference is explained in
-  [survey/expected.toml](survey/expected.toml): threads and unwinding aren't emulated, some tests exist only on 64-bit
-  or Unix, and one crate's test dependency doesn't build for the web. [survey/REPORT.md](survey/REPORT.md) has every
-  crate, and [the Ecosystem page](https://lazuli-rs.github.io/ecosystem) each crate's differences.
+* 188 test programs print exactly what their native builds print, and 12 crates that use JS interop match their
+  expected output (`harness/run.mjs`).
+* Popular crates' own test suites, compiled to JS: 13,778 of 14,270 tests (96.6%) over 53 crates have the same
+  outcome as native (the weekly run on Linux, December 1, 2026). Every difference is explained in
+  [survey/expected.toml](survey/expected.toml): threads and unwinding aren't emulated, some tests exist only on 64-bit,
+  Linux or x86, and one crate's test dependency doesn't build for the web. [survey/REPORT.md](survey/REPORT.md) has
+  every crate, and [the Ecosystem page](https://lazuli-rs.github.io/ecosystem) each crate's differences.
 * Size: the JS is a median 0.76× the size of the same crate as stripped WebAssembly, brotli-compressed, over 51 crates
   (`survey/sizes.txt`).
 * Debugging: source maps back to the Rust, and DevTools formatters that show Rust values as Rust.
-
-[Lazuli](https://github.com/lazuli-rs/lazuli), a UI framework, is built on it.
 
 ## How it works
 
@@ -51,11 +54,31 @@ cargo install limonite-cli
 limonite run          # in a crate of yours: builds target/js/<bin>.js and runs it under Node
 ```
 
+A first program with `port`: in `Cargo.toml`, `port = { package = "limonite-port", version = "0.1" }`, and
+
+```rust
+use port::{set_timeout, Map};
+
+fn main() {
+    // a JS Map on the web, a Rust implementation of it natively
+    let counts: Map<String, u32> = Map::new();
+    for w in "the cat saw the dog".split(' ') {
+        counts.set(w.to_string(), counts.get(&w.to_string()).unwrap_or(0) + 1);
+    }
+    counts.for_each(|word, n| println!("{word}: {n}"));
+    // a JS timer on the web, port's event loop natively
+    set_timeout(|| println!("half a second later"), 500.0);
+    port::run();
+}
+```
+
+`limonite run` and `cargo run` print the same.
+
 The first run installs the pinned nightly through rustup (your projects keep their own toolchain) and downloads the
 prebuilt backend and std for your platform, checked against the checksum built into the command
 ([cli/README.md](cli/README.md)). `build` writes `target/js/<bin>.js`, `run` runs it under Node, `test` runs the
-crate's tests compiled to JS, and `size` reports what the output is made of. For portable JS built-ins, depend on
-`port = { package = "limonite-port", version = "0.1" }`; for `#[wasm]` functions, on `limonite-wasm`.
+crate's tests compiled to JS, and `size` reports what the output is made of. For `#[wasm]` functions, depend on
+`limonite-wasm`.
 
 From a checkout instead (to work on Limonite itself):
 
