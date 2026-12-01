@@ -358,8 +358,15 @@ export function generate(seed) {
   };
   const stmt = (depth) => {
     const muts = scope.filter((v) => v.mut && !isDrop(v.t));
-    const r = int(35);
+    const r = int(37);
     if (r >= 27 && r < 32) { dropStmt(depth); return }
+    // (the ninth set: references to struct elements stored in memory and read back, their addresses taken: docs/STORED.md)
+    if (r >= 35 && structs.length) {
+      let v = pick(scope.filter((v) => (v.t.k === "vec" || v.t.k === "arr") && v.t.e.k === "struct").concat([null]));
+      // (none yet: one made here)
+      if (!v) { const t = { k: "vec", e: { k: "struct", i: int(structs.length) } }; letStmtRaw(t, expr(t)); v = scope[scope.length - 1]; }
+      storedRefs(v); return;
+    }
     // (the seventh set: Results printed with their errors, let-else, a shadowed variable in a block)
     if (r === 32) { letStmtRaw({ k: "string" }, pick([`format!("{:?}", parse_pos(${JSON.stringify(pick(["12", "-3", "x1", "", " 5", "+0"]))}))`, `format!("{:?}", chk32(${expr(I("u32"))}, ${expr(I("u32"))}))`, `format!("{:?}", chk64(${expr(I("i64"))}, ${expr(I("i64"))}))`, `format!("{:?}", "${pick(["300", "-1", "2a", "", "1e3", "4294967296"])}".parse::<${pick(INTS)}>())`, `format!("{:?}", "${pick(["1.5", "nan", "x", "", "-inf", "1e400"])}".parse::<f64>())`, `format!("{:?}", "${pick(["true", "False", "1", ""])}".parse::<bool>())`, `format!("{:?}", "${pick(["a", "ab", ""])}".parse::<char>())`])); return }
     if (r === 33) { const t = I(pick(INTS)); out.push(`for _ in 0..1 { let Some(q) = ${expr(t)}.checked_div(${expr(t)}) else { println!("le none"); continue }; println!("le {}", q); }`); return }
@@ -530,6 +537,26 @@ export function generate(seed) {
     letStmtRaw(f.ret, `f${f.k}(${args.join(", ")})`);
     for (const [i, p] of f.ps.entries()) if (p.how === "mut" && /^&mut v\d+$/.test(args[i])) say(args[i].slice(5));
   };
+
+  // the ninth set: references to elements of a Vec or array of structs, kept in memory (a Vec<&S>, an Option field, a
+  // Cell, a RefCell'd Vec filled by iteration, made from raw element pointers, fields of elements) and read back; each
+  // one's index found from its address (`(address - start) / size`), orders, equality, sets and maps of addresses
+  function storedRefs(v) {
+    const S = `S${v.t.e.i}`, V = v.name, I = int(7), J = int(7), K = int(7);
+    const nested = structs[v.t.e.i].map((f, j) => [f, j]).filter(([f]) => f.k === "struct");
+    const bodies = [
+      `let refs: Vec<&${S}> = vec![&${V}[${I} % n], &${V}[${J} % n], &${V}[${K} % n]]; println!("stored {:?}", refs.iter().map(|r| at(r)).collect::<Vec<_>>());`,
+      `struct H<'a> { r: Option<&'a ${S}>, k: u8 } let h = H { r: ${V}.get(${I} % n), k: ${int(9)} }; println!("held {:?} {}", h.r.map(|r| at(r)), h.k);`,
+      `let c: std::cell::Cell<Option<&${S}>> = std::cell::Cell::new(None); c.set(Some(&${V}[${I} % n])); if let Some(r) = c.get() { c.set(${V}.get((at(r) + ${J}) % n)); } println!("cell {:?}", c.get().map(|r| at(r)));`,
+      `let rc: RefCell<Vec<&${S}>> = RefCell::new(Vec::new()); for (k, e) in ${V}.iter().enumerate() { if k % 2 == ${I} % 2 { rc.borrow_mut().push(e) } } println!("iter {:?}", rc.borrow().iter().map(|r| at(r)).collect::<Vec<_>>());`,
+      `let p = ${V}.as_ptr(); let refs: Vec<&${S}> = (0..n).rev().map(|k| unsafe { &*p.add(k) }).collect(); println!("raw {:?}", refs.iter().map(|r| at(r)).collect::<Vec<_>>());`,
+      `let mut refs: Vec<&${S}> = ${V}.iter().rev().collect(); refs.sort_by_key(|r| *r as *const ${S} as usize); println!("sorted {:?}", refs.iter().map(|r| at(r)).collect::<Vec<_>>());`,
+      `let refs: Vec<&${S}> = vec![&${V}[${I} % n], &${V}[${J} % n]]; println!("eq {} {} {}", std::ptr::eq(refs[0], &${V}[${I} % n]), std::ptr::eq(refs[0], refs[1]), (refs[0] as *const ${S}) < (refs[1] as *const ${S}));`,
+      `let set: HashSet<*const ${S}> = ${V}.iter().chain(${V}.iter().take(${I} % n)).map(|r| r as *const ${S}).collect(); let mut m: HashMap<usize, usize> = HashMap::new(); for r in ${V}.iter() { let l = m.len(); m.insert(at(r), l); } println!("set {} map {:?}", set.len(), { let mut s: Vec<_> = m.into_iter().collect(); s.sort(); s });`,
+    ];
+    if (nested.length) { const [f, j] = pick(nested); bodies.push(`let fs: Vec<&S${f.i}> = ${V}.iter().map(|e| &e.f${j}).collect(); println!("fields {:?}", fs.iter().map(|f| (((*f as *const S${f.i} as usize - base) / sz, (*f as *const S${f.i} as usize - base) % sz == std::mem::offset_of!(${S}, f${j})))).collect::<Vec<_>>());`); }
+    out.push(`{ let n = ${V}.len(); let base = ${V}.as_ptr() as usize; let sz = std::mem::size_of::<${S}>(); if n > 0 && sz > 0 { let at = |p: &${S}| (p as *const ${S} as usize - base) / sz; ${pick(bodies)} } }`);
+  }
 
   const nst = 6 + int(22);
   for (let i = 0; i < nst; i++) stmt(0);

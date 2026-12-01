@@ -123,6 +123,17 @@ impl<'tcx> Cx<'tcx> {
     /// An address operation's arguments: the pointers, then the pointee's size when it is worth telling (rep.rs `addr_size`)
     /// and whether the pointee is an object that is itself an array's element when it is one (a struct, not a Box or a
     /// reference to one: rt.js `slotOf`)
+    /// Whether objects of this type record where they sit when a reference to them is made: the program uses addresses
+    /// of it, or of a type it holds in a field (refaddr.rs `Plan::addressed`, docs/STORED.md)
+    pub fn addressed(&self, t: Ty<'tcx>) -> bool {
+        let Some(p) = self.ref_plan.as_ref() else { return false };
+        if p.addressed.is_empty() { return false }
+        fn holds<'tcx>(cx: &Cx<'tcx>, set: &FxHashSet<Ty<'tcx>>, t: Ty<'tcx>, depth: u32) -> bool {
+            let t = cx.peel(t);
+            set.contains(&t) || depth < 4 && matches!(cx.kind(t), Kind::Struct) && cx.sized(t) && cx.fields(t, FIRST_VARIANT).into_iter().any(|(_, ft)| holds(cx, set, ft, depth + 1))
+        }
+        p.addressed.contains(&t) || holds(self, &p.addressed, t, 0)
+    }
     pub fn addr_args(&self, mut a: Vec<E>, pointee: Ty<'tcx>) -> Vec<E> {
         if let Some(n) = self.addr_size(pointee) { a.push(num(n)); if self.ind(pointee) && !self.is_slot(pointee) { a.push(num(1)) } }
         a
@@ -619,16 +630,7 @@ impl<'a, 'tcx> F<'a, 'tcx> {
     }
     /// Whether objects of this type record where they sit when a reference to them is made: the program uses addresses
     /// of it (refaddr.rs `Plan::addressed`, docs/STORED.md)
-    pub fn addressed(&self, t: Ty<'tcx>) -> bool {
-        let Some(p) = self.cx.ref_plan.as_ref() else { return false };
-        if p.addressed.is_empty() { return false }
-        // (or holds one in a field, a field's field: its objects are where those fields sit)
-        fn holds<'tcx>(cx: &Cx<'tcx>, set: &FxHashSet<Ty<'tcx>>, t: Ty<'tcx>, depth: u32) -> bool {
-            let t = cx.peel(t);
-            set.contains(&t) || depth < 4 && matches!(cx.kind(t), Kind::Struct) && cx.sized(t) && cx.fields(t, FIRST_VARIANT).into_iter().any(|(_, ft)| holds(cx, set, ft, depth + 1))
-        }
-        p.addressed.contains(&t) || holds(self.cx, &p.addressed, t, 0)
-    }
+    pub fn addressed(&self, t: Ty<'tcx>) -> bool { self.cx.addressed(t) }
     /// A pointer to the place. mode: 0 `&`, 1 `&mut`, 2 raw.
     pub fn address(&self, p: &Place<'tcx>, target: Ty<'tcx>) -> R<E> {
         let cx = self.cx;
@@ -649,7 +651,7 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                 // (a reference to an object of an addressed type made from an element pointer, `&*p`: where it sits is
                 // recorded, as it may be stored and its address asked later, docs/STORED.md. Not when the pointer is
                 // read as the object itself: an object's own pointer, never an element's)
-                (Kind::Raw(_), Kind::Ref(i)) if cx.ind(*i) && !cx.is_slot(*i) && self.addressed(*i) && matches!(target.kind(), ty::Ref(_, _, m) if !m.is_mut()) => if pl.e == src.e { pl.e } else { call("$slotted", vec![src.e, pl.e]) },
+                (k, Kind::Ref(i)) if (matches!(k, Kind::Raw(_)) || matches!(cx.kind(cx.peel(src.ty)), Kind::Raw(_))) && cx.ind(*i) && !cx.is_slot(*i) && self.addressed(*i) && matches!(target.kind(), ty::Ref(_, _, m) if !m.is_mut()) => if pl.e == src.e { pl.e } else { call("$slotted", vec![src.e, pl.e]) },
                 (_, Kind::Ref(i)) => if cx.ind(*i) && !cx.is_slot(*i) { pl.e } else { src.e },
                 (_, Kind::Raw(i)) => { cx.flag_raw(*i); src.e }
                 (a, k) => return Err(format!("reborrow {a:?} as {k:?}")),
@@ -2231,11 +2233,14 @@ fn place_ptr(e: &E) -> Option<E> {
 /// A reference to a plain value of type `t` (or an `Option` of one), from its pointer (null for `None`)
 fn ref_value<'tcx>(cx: &Cx<'tcx>, p: E, t: Ty<'tcx>) -> E {
     match cx.kind(t) {
-        Kind::EnumOpt { .. } => E::Cond(b(bin("===", p.clone(), E::Null)), b(E::Null), b(mem(p, "$v"))),
+        Kind::EnumOpt { ty, .. } => E::Cond(b(bin("===", p.clone(), E::Null)), b(E::Null), b(ref_value(cx, p, ty))),
         // (an Option whose value may itself be null, `Option<&Option<u32>>`: a class, `None` and `Some` of the value)
         Kind::EnumClass => { let inner = t.walk().nth(1).and_then(|g| g.as_type()).unwrap_or(t); E::Cond(b(bin("===", p.clone(), E::Null)), b(cx.make_variant(t, VariantIdx::from_usize(0), vec![])), b(cx.make_variant(t, VariantIdx::from_usize(1), vec![ref_value(cx, p, inner)]))) }
         // (a reference to an array: an array is its own pointer, rt.js `$arr`)
         Kind::Ref(i) if matches!(cx.kind(cx.peel(i)), Kind::Arr(..)) => call("$arr", vec![p]),
+        // (an object of a type whose addresses the program uses: where it sits recorded, as every route to a reference
+        // must, or the object's address would change once another records it; docs/STORED.md)
+        Kind::Ref(i) if cx.ind(i) && !cx.is_slot(i) && cx.addressed(i) && matches!(t.kind(), ty::Ref(_, _, m) if !m.is_mut()) => call("$slotted", vec![p.clone(), mem(p, "$v")]),
         _ => mem(p, "$v"),
     }
 }

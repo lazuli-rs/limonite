@@ -61,10 +61,19 @@ pointer, a `$psub` that only failed without the optimizer) made the case for gen
   compared. Mostly with a small operand, or a value shifted down, so that a program goes on a while. 3,000 seeds:
   nothing.
 
+* **Ninth set** (2026-12-01): references to elements of a `Vec` or array of structs stored in memory and read back
+  (docs/STORED.md): in a `Vec<&S>`, an `Option` field of a local struct, a `Cell<Option<&S>>`, a `RefCell<Vec<&S>>`
+  filled by iterating, made from raw element pointers, and fields of elements; each one's index found from its address,
+  orders, `ptr::eq`, sets and maps keyed by address. 3,000 seeds: 55 programs, one bug, an element with two addresses:
+  references made by std's slice iterator inside `fold` and chained adaptors (the address analysis's `nextPtr` route,
+  `Option<&T>` included, and a `NonNull` element pointer) didn't record where the element sits, so its address was
+  made up until another route recorded it (tests/addr_iterset.rs, addr_iterrefs.rs). Left out, as before: the zero
+  `min` and `max` give for +0.0 and -0.0, which natively depends on how the optimizer folds the expression (seed
+  901817).
+
 ## Growing it
 
-Not generated yet: raw pointers stored in structs and read back (docs/ADDRESSES.md's known gap, `pending/`),
-recursive data (`Box` trees), trait objects inside generics and more trait bounds, deeper nesting, threads (which
+Not generated yet: recursive data (`Box` trees), trait objects inside generics and more trait bounds, deeper nesting, threads (which
 don't work in JS anyway, and fail loudly). Each is a few rules in gen.mjs; add them one at a time, with a run of a few
 thousand seeds after each. The yield has fallen: the sixth to eighth sets (drops, control flow, overflow checks) found
 nothing in 9,000 seeds; what found bugs was new ground in values and the runtime (f32, the float intrinsics,
