@@ -1558,5 +1558,5 @@
    "js": "not run"
   }
  ],
- "problem": "JS build fails: error[E0433]: cannot find `unix` in `os` --> /Users/josephhenrygilbyiv/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/snapbox-0.6.21/src/dir/ops.rs:139:14 |"
+ "problem": "JS build fails: error[E0433]: cannot find `unix` in `os` --> <registry>/snapbox-0.6.21/src/dir/ops.rs:139:14 |"
 }
