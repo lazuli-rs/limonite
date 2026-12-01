@@ -2268,19 +2268,37 @@ fn dead_after<'tcx>(body: &Body<'tcx>) -> FxHashSet<(Location, Local)> {
         let mut u = Uses::default(); u.visit_terminator(bl.terminator(), Location { block: b, statement_index: bl.statements.len() }); borrowed.extend(u.borrowed); v.push(u.out);
         uses.push(v);
     }
-    let mut live_in = vec![vec![false; n]; nb];
-    let step = |live: &mut Vec<bool>, u: &Vec<(Local, bool)>| { for (l, w) in u { if *w { live[l.as_usize()] = false } } for (l, w) in u { if !*w { live[l.as_usize()] = true } } };
-    let out_of = |b: usize, live_in: &Vec<Vec<bool>>| { let mut o = vec![false; n]; for s in body.basic_blocks[BasicBlock::from_usize(b)].terminator().successors() { for i in 0..n { o[i] |= live_in[s.as_usize()][i] } } if matches!(body.basic_blocks[BasicBlock::from_usize(b)].terminator().kind, TerminatorKind::Return) { o[0] = true } o };
-    loop {
-        let mut ch = false;
-        for b in (0..nb).rev() { let mut l = out_of(b, &live_in); for u in uses[b].iter().rev() { step(&mut l, u) } if l != live_in[b] { live_in[b] = l; ch = true } }
-        if !ch { break }
+    // (liveness backwards to a fixed point: bit sets, and a worklist of the blocks whose successors changed. A test
+    // function made of many macro expansions has thousands of blocks and locals: num-bigint's bigint_scalar took
+    // 216 s here with a bool per local, every block every pass, 3.9 s to compile natively)
+    use rustc_index::bit_set::DenseBitSet;
+    let mut live_in: Vec<DenseBitSet<Local>> = vec![DenseBitSet::new_empty(n); nb];
+    let step = |live: &mut DenseBitSet<Local>, u: &Vec<(Local, bool)>| { for (l, w) in u { if *w { live.remove(*l); } } for (l, w) in u { if !*w { live.insert(*l); } } };
+    let out_of = |b: usize, live_in: &Vec<DenseBitSet<Local>>| {
+        let t = body.basic_blocks[BasicBlock::from_usize(b)].terminator();
+        let mut o = DenseBitSet::new_empty(n);
+        for s in t.successors() { o.union(&live_in[s.as_usize()]); }
+        if matches!(t.kind, TerminatorKind::Return) { o.insert(Local::from_usize(0)); }
+        o
+    };
+    let preds = body.basic_blocks.predecessors();
+    // (the last block first, as the passes went before: popped from the end)
+    let mut work: Vec<usize> = (0..nb).collect();
+    let mut queued = vec![true; nb];
+    while let Some(b) = work.pop() {
+        queued[b] = false;
+        let mut l = out_of(b, &live_in);
+        for u in uses[b].iter().rev() { step(&mut l, u) }
+        if l != live_in[b] {
+            live_in[b] = l;
+            for p in &preds[BasicBlock::from_usize(b)] { let p = p.as_usize(); if !queued[p] { queued[p] = true; work.push(p) } }
+        }
     }
     let mut res = FxHashSet::default();
     for b in 0..nb {
         let mut l = out_of(b, &live_in);
         for (i, u) in uses[b].iter().enumerate().rev() {
-            for (x, w) in u { if !*w && !l[x.as_usize()] && !borrowed.contains(x) && u.iter().filter(|y| y.0 == *x && !y.1).count() == 1 { res.insert((Location { block: BasicBlock::from_usize(b), statement_index: i }, *x)); } }
+            for (x, w) in u { if !*w && !l.contains(*x) && !borrowed.contains(x) && u.iter().filter(|y| y.0 == *x && !y.1).count() == 1 { res.insert((Location { block: BasicBlock::from_usize(b), statement_index: i }, *x)); } }
             step(&mut l, u);
         }
     }
