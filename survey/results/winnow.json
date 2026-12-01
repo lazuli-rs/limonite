@@ -1559,5 +1559,5 @@
    "js": "not run"
   }
  ],
- "problem": "JS build fails: error[E0425]: cannot find value `PATH_SEPARATOR` in this scope --> /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/term-transcript-0.2.0/src/shell/mod.rs:193:31 |"
+ "problem": "JS build fails: error[E0425]: cannot find value `PATH_SEPARATOR` in this scope --> <registry>/term-transcript-0.2.0/src/shell/mod.rs:193:31 |"
 }

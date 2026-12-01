@@ -97,6 +97,9 @@ const reasons = (text) => {
   }
   return { get: (k) => { const [, base, n] = k.match(/^(.*?)(?:#(\d+))?$/); return m.get(base)?.[n ? n - 1 : 0] } };
 };
+// a result as committed: without the machine's own paths (cargo's registry, this checkout) in its messages, which would
+// name the user's home folder and differ between machines
+const resultText = (r) => JSON.stringify(r, null, 1).replace(/[^"\s]*\/registry\/src\/[^/"\s]+\//g, "<registry>/").replaceAll(root + "/", "<limonite>/") + "\n";
 // the machine the native side ran on (`linux-x64`, `darwin-arm64`): some tests exist only on some (an entry's `hosts`)
 const HOST = `${os.platform()}-${os.arch()}`;
 const hostOnlyTest = (k) => /(^|::)(aarch64|x86_64|x86|neon|sse2|avx2|specialized::aarch64)(::|$)/.test(k);
@@ -133,7 +136,7 @@ if (fromLogs) {
     if (!fs.existsSync(path.join(dir, "native.log"))) { console.log(`${name}: no saved logs in ${dir}`); continue }
     const js = path.join(dir, "js.log");
     const result = compare(name, v, fs.readFileSync(path.join(dir, "native.log"), "utf8"), fs.existsSync(js) ? fs.readFileSync(js, "utf8") : null, false);
-    fs.writeFileSync(path.join(resultsDir, `${name}.json`), JSON.stringify(result, null, 1) + "\n");
+    fs.writeFileSync(path.join(resultsDir, `${name}.json`), resultText(result));
     console.log(`${name}: ${result.problem ?? `${result.same} of ${result.native} same`} (from its logs)`);
   }
 } else if (!reportOnly) {
@@ -246,7 +249,7 @@ if (fromLogs) {
       retry.push(name);
       return;
     }
-    fs.writeFileSync(path.join(resultsDir, `${name}.json`), JSON.stringify(result, null, 1) + "\n");
+    fs.writeFileSync(path.join(resultsDir, `${name}.json`), resultText(result));
     console.log(`${name}: ${result.problem ?? `${result.same} of ${result.native} same`}${alone && jobs > 1 ? " (surveyed alone, after timing out beside others)" : ""}`);
   };
   if (jobs > 1) console.log(`surveying ${names.length} crates, ${jobs} at once`);
