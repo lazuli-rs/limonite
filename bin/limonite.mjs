@@ -96,14 +96,17 @@ const DROP_INS = [{ name: "getrandom", dir: "crates/getrandom02", series: "0.2",
     const ver = locked.sort((a, b) => +a.split(".").pop() - +b.split(".").pop()).pop() ?? d.own;
     const dir = path.join(env.CARGO_TARGET_DIR, "limonite-patches", `${d.name}-${ver}`);
     const src = path.join(ROOT, d.dir);
-    // copied again when the drop-in changes
+    // copied again when the drop-in differs: another Limonite (a release, then a checkout, in one project: an older
+    // one's copy is not newer than the other's), or a change to it. The copy says where it came from and how new that was
     const want = fs.readFileSync(path.join(src, "Cargo.toml"), "utf8").replace(new RegExp(`^version = "${esc(d.own)}"`, "m"), `version = "${ver}"`);
-    const toml = path.join(dir, "Cargo.toml");
+    const toml = path.join(dir, "Cargo.toml"), stampFile = path.join(dir, ".limonite-source");
     const newest = (p) => Math.max(...fs.readdirSync(p, { recursive: true }).map((f) => fs.statSync(path.join(p, String(f))).mtimeMs));
-    if (!(fs.existsSync(toml) && fs.readFileSync(toml, "utf8") === want && newest(dir) >= newest(src))) {
+    const stamp = `${src}\n${newest(src)}\n`;
+    if (!(fs.existsSync(toml) && fs.readFileSync(toml, "utf8") === want && fs.existsSync(stampFile) && fs.readFileSync(stampFile, "utf8") === stamp)) {
       fs.rmSync(dir, { recursive: true, force: true });
       fs.cpSync(src, dir, { recursive: true });
       fs.writeFileSync(toml, want);
+      fs.writeFileSync(stampFile, stamp);
     }
     PATCHES.push("--config", `patch.crates-io.${d.name}.path=${JSON.stringify(dir)}`);
   }
