@@ -171,7 +171,6 @@ Step 4 costs what docs/REFERENCES.md's work costs: nothing for programs whose pl
   at every store would cost every program. What makes this rare: the analysis follows references through calls,
   returns, indexing, iterators, function pointers and `dyn` methods; it gives up only at exports and JS imports and
   at references stored in memory.
-* References stored in memory and read back before their address is taken, as in docs/REFERENCES.md
-  (`pending/addr_stored.rs`). Not seen in the survey. A fix: for a struct type whose stored references' addresses are
-  used, every `&P` in the program in pointer form (rep.rs), at a cost only those types pay; a design of its own.
+* References stored in memory and read back before their address is taken: built since, docs/STORED.md (where an
+  object sits is recorded when a reference to it is made, for the types whose addresses the program uses).
 * Zero-sized values (`ZstAddr`).

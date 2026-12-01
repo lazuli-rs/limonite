@@ -617,6 +617,18 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             k => return Err(format!("field {} of {} ({k:?})", i.as_usize(), pl.ty)),
         })
     }
+    /// Whether objects of this type record where they sit when a reference to them is made: the program uses addresses
+    /// of it (refaddr.rs `Plan::addressed`, docs/STORED.md)
+    pub fn addressed(&self, t: Ty<'tcx>) -> bool {
+        let Some(p) = self.cx.ref_plan.as_ref() else { return false };
+        if p.addressed.is_empty() { return false }
+        // (or holds one in a field, a field's field: its objects are where those fields sit)
+        fn holds<'tcx>(cx: &Cx<'tcx>, set: &FxHashSet<Ty<'tcx>>, t: Ty<'tcx>, depth: u32) -> bool {
+            let t = cx.peel(t);
+            set.contains(&t) || depth < 4 && matches!(cx.kind(t), Kind::Struct) && cx.sized(t) && cx.fields(t, FIRST_VARIANT).into_iter().any(|(_, ft)| holds(cx, set, ft, depth + 1))
+        }
+        p.addressed.contains(&t) || holds(self.cx, &p.addressed, t, 0)
+    }
     /// A pointer to the place. mode: 0 `&`, 1 `&mut`, 2 raw.
     pub fn address(&self, p: &Place<'tcx>, target: Ty<'tcx>) -> R<E> {
         let cx = self.cx;
@@ -634,6 +646,10 @@ impl<'a, 'tcx> F<'a, 'tcx> {
                 (_, Kind::RefVal(_)) => pl.e,
                 // a reference to an object that keeps its pointer beside it (refaddr.rs `refobj`), made a raw pointer
                 (Kind::Ref(_), Kind::Raw(i)) if rest.is_empty() && self.addr_of.contains_key(&p.local) => { cx.flag_raw(*i); E::Var(self.addr_of[&p.local]) }
+                // (a reference to an object of an addressed type made from an element pointer, `&*p`: where it sits is
+                // recorded, as it may be stored and its address asked later, docs/STORED.md. Not when the pointer is
+                // read as the object itself: an object's own pointer, never an element's)
+                (Kind::Raw(_), Kind::Ref(i)) if cx.ind(*i) && !cx.is_slot(*i) && self.addressed(*i) && matches!(target.kind(), ty::Ref(_, _, m) if !m.is_mut()) => if pl.e == src.e { pl.e } else { call("$slotted", vec![src.e, pl.e]) },
                 (_, Kind::Ref(i)) => if cx.ind(*i) && !cx.is_slot(*i) { pl.e } else { src.e },
                 (_, Kind::Raw(i)) => { cx.flag_raw(*i); src.e }
                 (a, k) => return Err(format!("reborrow {a:?} as {k:?}")),
@@ -644,7 +660,17 @@ impl<'a, 'tcx> F<'a, 'tcx> {
             Kind::RefVal(_) => pl.e,
             Kind::Slice(_) | Kind::Dyn => pl.e,
             // a slot (a union kept as its field, like MaybeUninit) may hold nothing yet: a pointer to it names the place
-            Kind::Ref(i) if cx.ind(i) => if cx.is_slot(i) && matches!(pl.e, E::Idx(..) | E::Mem(..)) { E::Ref(b(pl.e)) } else { pl.e },
+            Kind::Ref(i) if cx.ind(i) => if cx.is_slot(i) && matches!(pl.e, E::Idx(..) | E::Mem(..)) { E::Ref(b(pl.e)) } else if let (E::Idx(a, k), true) = (&pl.e, self.addressed(i) && matches!(target.kind(), ty::Ref(_, _, m) if !m.is_mut())) {
+                // (an element of an addressed type, `&ps[2]`: where it sits is recorded, docs/STORED.md)
+                call("$slot", vec![(**a).clone(), (**k).clone()])
+            } else if let (E::Mem(o, k), true, Some((ProjectionElem::Field(fi, _), before))) = (&pl.e, self.addressed(i) && matches!(target.kind(), ty::Ref(_, _, m) if !m.is_mut()), p.projection.split_last()) {
+                // (a field of a struct: its owner and offset, so its address is the owner's plus that)
+                let owner = Place::ty_from(p.local, before, &self.body.local_decls, cx.tcx).ty;
+                if matches!(cx.kind(cx.peel(owner)), Kind::Struct) && !matches!(before.last(), Some(ProjectionElem::Downcast(..))) && cx.sized(owner) {
+                    let l = cx.layout(owner);
+                    call("$slotIn", vec![(**o).clone(), E::Str(k.clone()), num(l.fields.offset(fi.as_usize()).bytes() as u32), num(l.size.bytes() as u32)])
+                } else { pl.e }
+            } else { pl.e },
             Kind::Raw(_) if cx.void(pl.ty) => E::New("ZstAddr".into(), vec![num(cx.layout(pl.ty).align.bytes() as u32)]),
             Kind::Raw(i) if cx.ind(i) => { cx.flag_raw(i); if matches!(pl.e, E::Idx(..)) || cx.is_slot(i) && matches!(pl.e, E::Mem(..)) { E::Ref(b(pl.e)) } else { pl.e } }
             Kind::Ref(_) | Kind::Raw(_) => match pl.e {
@@ -2194,6 +2220,8 @@ fn analyze<'tcx>(f: &mut F<'_, 'tcx>) {
 fn place_ptr(e: &E) -> Option<E> {
     match e {
         E::Idx(..) | E::Mem(..) => Some(E::Ref(b(e.clone()))),
+        // (an element with where it sits recorded, docs/STORED.md: that element's place)
+        E::Call(g, a) if **g == glob("$slot") && a.len() == 2 => Some(E::Ref(b(E::Idx(b(a[0].clone()), b(a[1].clone()))))),
         E::Cond(c, x, y) => Some(E::Cond(c.clone(), b(place_ptr(x)?), b(place_ptr(y)?))),
         E::Null => Some(E::Null),
         _ => None,

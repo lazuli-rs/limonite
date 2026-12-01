@@ -3,7 +3,7 @@
 `node harness/run.mjs pending/` runs them; the default harness run leaves them out.
 
 * `pending/*.rs`: programs a change in progress is to make agree with their native build. Each moves to `tests/`
-  when it does. Today: `addr_stored.rs`, the case docs/ADDRESSES.md leaves (references stored in memory), and the
+  when it does. Today: the
   torture tests of docs/TORTURE.md that don't agree yet (below).
 * `pending/loud/*.rs`: programs the JS must stop on, with the error their first line names (`// loud: <text>`),
   however they run natively: what a design leaves refused on purpose. `enumwide.rs`: an enum with a discriminant wider than 32 bits. (docs/REFERENCES.md's, through
@@ -27,7 +27,6 @@ Each was written from its row of docs/TORTURE.md, Miri-clean on i686, and is unc
   what came before it agrees), `t11_option_slices`
   (one check left, now loud: a shared `as_slice` of a plain value holds a copy, so `ptr::eq` with the payload
   can't be answered and throws; cg.rs `$oneOf`, `Copied`): transmutes and byte reads refused or wrong.
-* **Known.** `t23_arena_graph`: references stored in memory (docs/ADDRESSES.md "Left out", `addr_stored.rs`).
 * **Unspecified natively.** `t26_inplace`: every value agrees; `collect`'s capacities and in-place buffer reuse
   differ, neither of which std promises.
 
@@ -36,7 +35,8 @@ T38, `JsString` against `String`, both against the same crate built by wasm-bind
 exception through three Rust frames, both poisoning; a fallible import's an `Err`) and `jscrates/wasm-split-fn`'s
 round trips (T36, `#[wasm]` functions at each type's extremes). Not built: T33's fresh instance in the same process.
 
-Fixed by these tests: JS exceptions through Rust frames now poison, the drop-in wasm-bindgen's `&mut [T]`,
+Fixed by these tests: references to objects stored in memory and read back before their addresses are taken
+(`t23`, `tests/addr_stored.rs`, `addr_storedfields.rs`, docs/STORED.md), JS exceptions through Rust frames now poison, the drop-in wasm-bindgen's `&mut [T]`,
 `Vec<String>`, `Box<[T]>` and 64-bit arrays (T33 to T36), a JS string refused as a `JsString` argument (and a number
 as a `Number`: the drop-in macro's `is_type_of`), js-sys's `Map` and `JsString::iter`, `concat`, `is_valid_utf16`
 (T38), the transmutes of `Option<Box<T>>`, `Option<&dyn T>`,

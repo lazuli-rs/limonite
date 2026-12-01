@@ -517,6 +517,14 @@ const strides = new WeakMap(), at16 = new WeakSet();
 // (and follows the array when it moves). Moved elsewhere, the object gets its new slot's address when that is asked
 // for, as natively a moved value is somewhere else, and its own until then.
 const slotOf = new WeakMap();
+// a reference to an element that is an object of a type whose addresses the program uses (cg.rs `addressed`,
+// docs/STORED.md): the object, with where it sits recorded, as the reference may be stored and its address asked later
+export function $slot(b, i) { const v = b[i]; if (typeof v === "object" && v !== null && !ArrayBuffer.isView(b)) slotOf.set(v, [b, i]); return v; }
+// (a field: its owner and offset, the owner's own place found the same way)
+const ownerOf = new WeakMap();
+export function $slotIn(o, k, at, n) { const v = o[k]; if (typeof v === "object" && v !== null) ownerOf.set(v, [o, k, at, n]); return v; }
+// (`v`: the object the pointer `p` points at, as the code reads it; recorded when `p` is an element's)
+export function $slotted(p, v) { if (p instanceof Elem && !ArrayBuffer.isView(p.b) && typeof v === "object" && v !== null && p.b[p.o] === v) slotOf.set(v, [p.b, p.o]); return v; }
 function strideOf(b, size) {
   const s = strides.get(b);
   if (s !== undefined) {
@@ -671,8 +679,10 @@ export function $addrOf(p, size, inline) {
   if (typeof p === "function") { const a = place(p, 16); fnAt.set(a, p); return a; }
   const f = fieldOf.get(p);
   if (f !== undefined) return fieldAt(f);
+  const w = ownerOf.get(p);
+  if (w !== undefined && w[0][w[1]] === p) return ($addrOf(w[0], w[3], 1) + w[2]) >>> 0;
   const e = slotOf.get(p);
-  if (e !== undefined && e[0][e[1]] === p) { const s = strides.get(e[0]) ?? 16; return (startOf(e[0], s, e[1]) + e[1] * s) >>> 0; }
+  if (e !== undefined && e[0][e[1]] === p) { const s = size ? strideOf(e[0], size) : strides.get(e[0]) ?? 16; return (startOf(e[0], s, e[1]) + e[1] * s) >>> 0; }
   return place(p, 2048);
 }
 // functions by the address they were given, so that one kept as an integer can be called again
@@ -945,6 +955,9 @@ export class SliceIter {
   next() { return this.i < this.e ? this.b[this.i++] : null; }
   nextBack() { return this.i < this.e ? this.b[--this.e] : null; }
   nextPtr() { return this.i < this.e ? new Elem(this.b, this.i++) : null; }
+  // (an element whose type's addresses the program uses: where it sits recorded, docs/STORED.md)
+  nextSlot() { return this.i < this.e ? $slot(this.b, this.i++) : null; }
+  nextBackSlot() { return this.i < this.e ? $slot(this.b, --this.e) : null; }
   nextBackPtr() { return this.i < this.e ? new Elem(this.b, --this.e) : null; }
   get ptr() { return new Elem(this.b, this.i); }
   set ptr(p) { this.i = p.o; }

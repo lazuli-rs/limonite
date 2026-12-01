@@ -196,12 +196,16 @@ pub fn intrinsic<'tcx>(f: &mut F<'_, 'tcx>, name: &str, inst: Instance<'tcx>, a:
 }
 
 /// Turns an element expression into a reference or pointer of type `t`.
+/// a shared reference (`&T`), not `&mut T`
+fn shared(t: Ty<'_>) -> bool { matches!(t.kind(), rustc_middle::ty::Ref(_, _, m) if !m.is_mut()) }
 pub fn elem_ref<'tcx>(f: &F<'_, 'tcx>, el: E, t: Ty<'tcx>) -> E {
     let cx = f.cx;
     match cx.kind(t) {
         Kind::Void => E::Undef,
         Kind::RefVal(_) | Kind::Slice(_) | Kind::Dyn => el,
-        Kind::Ref(i) if cx.ind(i) && !cx.is_slot(i) => el,
+        // (an element of a type whose addresses the program uses: where it sits is recorded, docs/STORED.md)
+        // (only for `&T`: a `&mut T` may be the place a whole element is written to)
+        Kind::Ref(i) if cx.ind(i) && !cx.is_slot(i) => match el { E::Idx(a, k) if f.addressed(i) && shared(t) => call("$slot", vec![*a, *k]), el => el },
         _ => E::Ref(b(el)),
     }
 }

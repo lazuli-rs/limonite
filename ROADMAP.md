@@ -14,10 +14,10 @@ have the history behind each item; `survey/REPORT.md` and `survey/expected.toml`
 
 ## Correctness
 
-* **Addresses inside arrays and structs, the case left** (docs/ADDRESSES.md, "Left out"; `pending/addr_stored.rs`): a
-  reference to an array's element that the analysis didn't follow (stored in memory and read back, or from JS through
-  an export or import) still gets the object's own address, silently. Not seen in the survey; a per-type pointer form
-  would fix it.
+* **Addresses inside arrays and structs, the case left** (docs/ADDRESSES.md, "Left out"): a reference to an array's
+  element that came from JS (through an export or import) still gets the object's own address, silently. References
+  stored in memory are done (docs/STORED.md); if a case turns up that its recording sites miss, its option A (a
+  pointer form for the types concerned) is the fallback.
 
 * **Unwinding** (decided 2026-11-29: not supported): the survey's tests that need it are rewritten to run under abort
   where they test something (docs/TEST-CORPUS.md, survey/rewrites: 11 tests, 30 rewrites); the rest check state

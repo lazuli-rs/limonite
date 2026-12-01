@@ -125,8 +125,9 @@ pub fn shim<'tcx>(f: &mut F<'_, 'tcx>, key: &'static str, inst: Instance<'tcx>, 
         "core::slice::iter::Iter::new" | "core::slice::iter::IterMut::new" => mcall(x(0), "iter", vec![]),
         "<core::slice::iter::Iter as ExactSizeIterator>::len" if !cx.void(t0.unwrap()) => { let it = stable(f, x(0)); bin("-", mem(it.clone(), "e"), mem(it, "i")) }
         // `&T` is the element itself, unless T is one whose references are pointers (a union kept as its field)
-        "<core::slice::iter::Iter as Iterator>::next" if opt => mcall(x(0), if ref_is_ptr(cx, t0.unwrap()) { "nextPtr" } else { "next" }, vec![]),
-        "<core::slice::iter::Iter as DoubleEndedIterator>::next_back" if opt => mcall(x(0), if ref_is_ptr(cx, t0.unwrap()) { "nextBackPtr" } else { "nextBack" }, vec![]),
+        // (`nextSlot`: the element, with where it sits recorded, for a type whose addresses the program uses, docs/STORED.md)
+        "<core::slice::iter::Iter as Iterator>::next" if opt => mcall(x(0), if ref_is_ptr(cx, t0.unwrap()) { "nextPtr" } else if f.addressed(t0.unwrap()) && cx.ind(t0.unwrap()) { "nextSlot" } else { "next" }, vec![]),
+        "<core::slice::iter::Iter as DoubleEndedIterator>::next_back" if opt => mcall(x(0), if ref_is_ptr(cx, t0.unwrap()) { "nextBackPtr" } else if f.addressed(t0.unwrap()) && cx.ind(t0.unwrap()) { "nextBackSlot" } else { "nextBack" }, vec![]),
         "<core::slice::iter::IterMut as Iterator>::next" if opt => mcall(x(0), if cx.ind(t0.unwrap()) { "next" } else { "nextPtr" }, vec![]),
         "<core::slice::iter::IterMut as DoubleEndedIterator>::next_back" if opt => mcall(x(0), if cx.ind(t0.unwrap()) { "nextBack" } else { "nextBackPtr" }, vec![]),
         // ------------------------------------------------ moving out

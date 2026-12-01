@@ -80,6 +80,8 @@ pub struct Defs<'tcx> {
     /// whether this function's own code (not std's, inlined or not) uses an address: a pointer turned into a number,
     /// ordered, or given to one of core's functions that use its address
     pub addrs: bool,
+    /// the types such addresses point to (docs/STORED.md: their objects record where they sit)
+    pub addressed: Vec<Ty<'tcx>>,
 }
 fn src_of<'tcx>(o: &Operand<'tcx>) -> Src {
     match o { Operand::Copy(q) | Operand::Move(q) if q.projection.is_empty() => Src::Local(q.local), Operand::Constant(_) => Src::Const, _ => Src::Other }
@@ -137,7 +139,7 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
     let ty = |l: Local| body.local_decls[l].ty;
     let rf = |l: Local| refish(cx, ty(l));
     let whole = |o: &Operand<'tcx>| match o { Operand::Copy(q) | Operand::Move(q) if q.projection.is_empty() => Some(q.local), _ => None };
-    let mut out = Defs { seeds: Default::default(), defs: Default::default(), args: vec![], gargs: vec![], fields: Default::default(), raw_fields: Default::default(), tuples: Default::default(), addrs: false };
+    let mut out = Defs { seeds: Default::default(), defs: Default::default(), args: vec![], gargs: vec![], fields: Default::default(), raw_fields: Default::default(), tuples: Default::default(), addrs: false, addressed: vec![] };
     // (a raw pointer to a field, and the reference its owner is reached through, if any)
     let mut raw_candidates: Vec<(Local, Option<Local>, bool)> = vec![];
     let aggs = if full { agg_fields(cx, body) } else { Default::default() };
@@ -176,7 +178,11 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
                     Rvalue::BinaryOp(mir::BinOp::Lt | mir::BinOp::Le | mir::BinOp::Gt | mir::BinOp::Ge | mir::BinOp::Cmp, ops) => ptr(&ops.0),
                     _ => false,
                 };
-                if uses && !std_at(&st.source_info) { out.addrs = true }
+                if uses && !std_at(&st.source_info) {
+                    out.addrs = true;
+                    let o = match &a.1 { Rvalue::Cast(_, o, _) => Some(o), Rvalue::BinaryOp(_, ops) => Some(&ops.0), _ => None };
+                    if let Some(t) = o.and_then(|o| o.ty(&body.local_decls, cx.tcx).builtin_deref(true)) { out.addressed.push(t) }
+                }
                 // (a pointer to numbers cast to a pointer to a struct, in the program's own function, inlined from std's
                 // `cast` or not: `container_of`, the struct around a field found from the field's pointer)
                 if let Rvalue::Cast(CastKind::PtrToPtr, o, to) = &a.1 {
@@ -187,7 +193,10 @@ pub fn defs<'tcx>(cx: &Cx<'tcx>, body: &Body<'tcx>) -> Defs<'tcx> {
             let t = bl.terminator();
             if let TerminatorKind::Call { func, args, .. } = &t.kind {
                 if let ty::FnDef(d, _) = func.ty(&body.local_decls, cx.tcx).kind() {
-                    if addr_fn(cx.tcx.item_name(*d).as_str()) && args.iter().any(|a| ptr(&a.node)) && !std_at(&t.source_info) { out.addrs = true }
+                    if addr_fn(cx.tcx.item_name(*d).as_str()) && args.iter().any(|a| ptr(&a.node)) && !std_at(&t.source_info) {
+                        out.addrs = true;
+                        for a in args.iter() { if let Some(p) = a.node.ty(&body.local_decls, cx.tcx).builtin_deref(true) { out.addressed.push(p.builtin_deref(true).filter(|_| p.is_ref()).unwrap_or(p)) } }
+                    }
                 }
             }
         }
@@ -508,6 +517,8 @@ pub struct Facts<'tcx> {
     pub untracked_fields: FxHashSet<(Instance<'tcx>, Local, rustc_abi::FieldIdx)>,
     /// whether a function outside std uses an address (`Defs::addrs`)
     pub addrs: bool,
+    /// what those addresses point to (`Defs::addressed`)
+    pub addressed: FxHashSet<Ty<'tcx>>,
     /// concrete types made into a `dyn`
     pub into_dyn: FxHashSet<Ty<'tcx>>,
     /// functions whose body was compiled (from MIR)
@@ -516,7 +527,7 @@ pub struct Facts<'tcx> {
 impl<'tcx> Facts<'tcx> {
     pub fn merge(&mut self, o: Facts<'tcx>) {
         self.seeds.extend(o.seeds); self.edges.extend(o.edges); self.untracked.extend(o.untracked); self.untracked_params.extend(o.untracked_params);
-        self.addrs |= o.addrs;
+        self.addrs |= o.addrs; self.addressed.extend(o.addressed);
         self.escaping_defs.extend(o.escaping_defs); self.into_dyn.extend(o.into_dyn); self.seen.extend(o.seen);
         for (g, is) in o.reified { self.reified.entry(g).or_default().extend(is) }
         self.closure_groups.extend(o.closure_groups);
@@ -531,6 +542,7 @@ pub fn scan<'tcx>(cx: &Cx<'tcx>, inst: Instance<'tcx>, body: &Body<'tcx>, d: &De
     let f = &mut *g;
     f.seen.insert(inst);
     f.addrs |= d.addrs || !d.seeds.is_empty() || !d.raw_fields.is_empty();
+    f.addressed.extend(d.addressed.iter().copied());
     for l in &d.seeds { f.seeds.insert((inst, *l)); }
     for (l, ds) in &d.defs {
         let a = Node::Local(inst, *l);
@@ -645,6 +657,8 @@ pub struct Plan<'tcx> {
     /// whether the program uses an address outside std (`Facts::addrs`): arrays that are fields then say where they
     /// sit when a pointer to them is made (cg.rs `arr_field`)
     pub addrs: bool,
+    /// the types whose objects record where they sit when a reference to them is made (docs/STORED.md)
+    pub addressed: FxHashSet<Ty<'tcx>>,
 }
 pub fn plan<'tcx>(cx: &Cx<'tcx>, f: &Facts<'tcx>, exported: &FxHashSet<DefId>) -> (Plan<'tcx>, FxHashSet<Node<'tcx>>) {
     let mut next: FxHashMap<Node<'tcx>, Vec<Node<'tcx>>> = FxHashMap::default();
@@ -691,7 +705,7 @@ pub fn plan<'tcx>(cx: &Cx<'tcx>, f: &Facts<'tcx>, exported: &FxHashSet<DefId>) -
         if bad.is_empty() { break }
         for n in bad { need.remove(&n); }
     }
-    let mut p = Plan { addrs: f.addrs, ..Plan::default() };
+    let mut p = Plan { addrs: f.addrs, addressed: if f.addrs { f.addressed.clone() } else { Default::default() }, ..Plan::default() };
     for n in &need {
         match n {
             Node::Local(i, l) => { p.side.entry(*i).or_default().insert(*l); } Node::Param(i, k) => { p.params.insert((*i, *k)); } Node::Ret(i) => { p.rets.insert(*i); }
