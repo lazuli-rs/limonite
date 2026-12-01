@@ -3,7 +3,9 @@
 //
 //   node survey/suites.mjs [crate ...] [--jobs N] [--report] [--strict]
 //
-// * Each crate's outcomes go to survey/results/<crate>.json (committed: `git diff` shows what a change fixed or broke):
+// * Each crate's outcomes go to survey/target/results/<crate>.json, and the report to survey/target/REPORT.md, laid over
+//   the committed survey/results and REPORT.md, which only the weekly workflow updates (SURVEY_COMMIT=1: its Linux
+//   x86-64 is the one machine they come from). A result per crate:
 //   how many tests ran natively and how many have the same outcome as JS, and every test that differs, with its
 //   outcome in each and the first line of why it failed. Its logs stay in its work folder (native.log, js.log).
 // * survey/expected.toml explains differences that are known (by design, or of the test setup); survey/REPORT.md
@@ -35,7 +37,11 @@ import os from "node:os";
 import path from "node:path";
 const here = path.dirname(new URL(import.meta.url).pathname), root = path.resolve(here, "..");
 const work = process.env.LIMONITE_SURVEY_WORK ?? path.join(here, "target/suites");
-const resultsDir = path.join(here, "results");
+// results: the committed ones (survey/results and REPORT.md, the weekly workflow's, SURVEY_COMMIT=1) or, by default,
+// a local run's (survey/target/results and REPORT.md), which the report lays over the committed ones crate by crate
+const committedDir = path.join(here, "results"), commitMode = process.env.SURVEY_COMMIT === "1";
+const resultsDir = commitMode ? committedDir : path.join(here, "target/results");
+const reportFile = commitMode ? path.join(here, "REPORT.md") : path.join(here, "target/REPORT.md");
 fs.mkdirSync(work, { recursive: true });
 const lock = fs.readFileSync(path.join(here, "Cargo.lock"), "utf8");
 const version = (name) => [...lock.matchAll(/\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"/g)].filter((m) => m[1] === name).map((m) => m[2]).pop();
@@ -281,7 +287,8 @@ if (fromLogs) {
 // hosts (optional: the machines where those tests exist natively, as `linux`, `x64`, `darwin-arm64`)
 const expected = parseEntries(fs.existsSync(path.join(here, "expected.toml")) ? fs.readFileSync(path.join(here, "expected.toml"), "utf8") : "");
 const glob = (p) => new RegExp("^" + p.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
-const results = fs.existsSync(resultsDir) ? fs.readdirSync(resultsDir).filter((f) => f.endsWith(".json")).sort().map((f) => JSON.parse(fs.readFileSync(path.join(resultsDir, f), "utf8"))) : [];
+const readResults = (d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((f) => f.endsWith(".json")) : []);
+const results = [...new Set([...readResults(committedDir), ...(commitMode ? [] : readResults(resultsDir))])].sort().map((f) => JSON.parse(fs.readFileSync(fs.existsSync(path.join(resultsDir, f)) ? path.join(resultsDir, f) : path.join(committedDir, f), "utf8")));
 const used = new Set(), byCategory = new Map(), unexplained = [];
 let totalSame = 0, total = 0;
 for (const r of results) {
@@ -320,8 +327,9 @@ if (rw.length) {
   for (const r of rw) md += `| ${r.crate} | ${r.rewrites.run.join(", ") || "-"} | ${r.rewrites.stale.join(", ") || "-"} |\n`;
 }
 if (stale.length) md += "\n## Stale entries in expected.toml\n\nThey match no difference now (fixed, or the test renamed): remove them.\n\n" + stale.map((e) => `* ${e.crate}: ${e.tests.join(", ")} (${e.category})`).join("\n") + "\n";
-fs.writeFileSync(path.join(here, "REPORT.md"), md);
-console.log(`\n${totalSame} of ${total} tests (${pct(totalSame, total)}) the same as native over ${results.length} crates; ${diffs} differ: ${explained} explained, ${unexplained.length} unexplained; ${stale.length} stale entries (survey/REPORT.md)`);
+fs.mkdirSync(path.dirname(reportFile), { recursive: true });
+fs.writeFileSync(reportFile, md);
+console.log(`\n${totalSame} of ${total} tests (${pct(totalSame, total)}) the same as native over ${results.length} crates; ${diffs} differ: ${explained} explained, ${unexplained.length} unexplained; ${stale.length} stale entries (${path.relative(root, reportFile)})`);
 if (strict && (unexplained.length || stale.length)) process.exit(1);
 
 /** The [[difference]] entries of expected.toml: a small TOML subset (strings, arrays of strings, comments) */

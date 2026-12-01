@@ -61,6 +61,7 @@ jobs:
       - run: ./build-sysroot.sh
       - run: (cd survey && cargo +nightly-2026-11-24 fetch)
       - run: node survey/suites.mjs ${{ matrix.crate }}
+        env: { SURVEY_COMMIT: "1" }
       - uses: actions/upload-artifact@v7
         with:
           name: result-${{ matrix.crate }}
@@ -77,6 +78,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with: { pattern: result-*, path: survey/results, merge-multiple: true }
       - run: node survey/suites.mjs --report
+        env: { SURVEY_COMMIT: "1" }
       - name: Propose the results
         env:
           GH_TOKEN: ${{ github.token }}

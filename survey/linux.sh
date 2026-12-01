@@ -5,7 +5,7 @@
 # (`gh workflow run survey.yml -f crates="..."`).
 #
 # The container works on its own copy of the repository (in a volume, refreshed from this checkout each run, so builds
-# are incremental) and never writes into the checkout's survey/results: each crate's result goes to
+# are incremental) and writes into the checkout only its results: each crate's result goes to
 # survey/target/linux/<crate>.json, and what differs and isn't explained is printed. The first run builds the backend
 # and std for Linux (several minutes, a few GB in Docker volumes; `docker volume rm limonite-linux-tools
 # limonite-linux-work` frees them).
@@ -29,9 +29,9 @@ docker run --rm \
     ./build-sysroot.sh >/dev/null
     (cd survey && cargo +nightly-2026-11-24 fetch -q)
     node survey/suites.mjs "$@"
-    for c in "$@"; do cp survey/results/$c.json /out/; done
+    for c in "$@"; do cp survey/target/results/$c.json /out/; done
     # what differs in these crates and is not explained (the report covers every crate; only these are new)
     node survey/suites.mjs --report >/dev/null
-    for c in "$@"; do grep "^| $c | " survey/REPORT.md | grep -v "^| $c | [0-9.]* | " || true; done
+    for c in "$@"; do grep "^| $c | " survey/target/REPORT.md | grep -v "^| $c | [0-9.]* | " || true; done
   ' linux "$@"
 echo "results: $out"
