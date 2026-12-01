@@ -1,8 +1,9 @@
 {
  "crate": "strsim",
  "version": "0.11.1",
- "limonite": "13b3980",
- "date": "2026-11-30",
+ "limonite": "bf8b9fe",
+ "date": "2026-12-01",
+ "host": "linux-x64",
  "native": 96,
  "same": 96,
  "hostOnly": 0,

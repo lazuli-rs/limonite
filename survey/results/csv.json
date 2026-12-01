@@ -1,8 +1,9 @@
 {
  "crate": "csv",
  "version": "1.4.0",
- "limonite": "13b3980",
- "date": "2026-11-30",
+ "limonite": "bf8b9fe",
+ "date": "2026-12-01",
+ "host": "linux-x64",
  "native": 183,
  "same": 183,
  "hostOnly": 0,

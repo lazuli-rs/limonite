@@ -1,8 +1,9 @@
 {
  "crate": "serde_json",
  "version": "1.0.154",
- "limonite": "13b3980",
- "date": "2026-11-30",
+ "limonite": "bf8b9fe",
+ "date": "2026-12-01",
+ "host": "linux-x64",
  "native": 144,
  "same": 142,
  "hostOnly": 0,

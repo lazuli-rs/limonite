@@ -1,8 +1,9 @@
 {
  "crate": "ropey",
  "version": "1.6.1",
- "limonite": "13b3980",
- "date": "2026-11-30",
+ "limonite": "bf8b9fe",
+ "date": "2026-12-01",
+ "host": "linux-x64",
  "native": 410,
  "same": 409,
  "hostOnly": 0,

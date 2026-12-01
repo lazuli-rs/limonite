@@ -1,8 +1,9 @@
 {
  "crate": "unicode-width",
  "version": "0.2.3",
- "limonite": "13b3980",
- "date": "2026-11-30",
+ "limonite": "bf8b9fe",
+ "date": "2026-12-01",
+ "host": "linux-x64",
  "native": 37,
  "same": 37,
  "hostOnly": 0,
