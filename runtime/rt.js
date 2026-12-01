@@ -1222,6 +1222,9 @@ export const $string = (s) => new Text(typeof s === "string" ? s : s instanceof 
 // fmt::Arguments::as_str: the &'static str of a literal, None for formatted text
 export const $argsStr = (a) => (typeof a === "string" || a instanceof FmtFail ? null : a);
 export const $stringFrom = (s) => new Text(s.isWellFormed() ? s : s.toWellFormed()); // from JS, which allows lone surrogates
+// an Option of text across the boundary (imports.rs): null or undefined from JS is None; None to JS is undefined
+export const $optStringFrom = (s) => (s === null || s === undefined ? null : $stringFrom(s));
+export const $optStrToJs = (s) => (s === null ? undefined : $str(s));
 export const $owned = (s) => (s instanceof Text && s.js !== null ? new Text(s.js) : new Vec(s.b.slice(s.o, s.o + s.len), s.len));
 export const $reserve = (v, n) => (v instanceof Text ? v.reserveText(n) : v.reserve(v.len, n));
 // a String still held as JS text grows its capacity as Vec<u8> would (it is observable through capacity())

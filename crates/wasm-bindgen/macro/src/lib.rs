@@ -39,7 +39,10 @@ impl Opts {
             if part.is_empty() { continue }
             let name = part[0].to_string();
             let span = part[0].span();
-            let value = if part.len() > 2 && matches!(&part[1], TokenTree::Punct(p) if p.as_char() == '=') {
+            let value = if part.len() > 2 && matches!(&part[1], TokenTree::Punct(p) if p.as_char() == '=') && name == "is_type_of" {
+                // (an expression, `JsValue::is_string` or `|_| false`: its tokens as written)
+                Some(part[2..].iter().cloned().collect::<TokenStream>().to_string())
+            } else if part.len() > 2 && matches!(&part[1], TokenTree::Punct(p) if p.as_char() == '=') {
                 Some(part[2..].iter().map(|t| match t {
                     TokenTree::Literal(l) => { let s = l.to_string(); s.trim_matches('"').to_string() }
                     // `js_namespace = ["a", "b"]`
@@ -118,7 +121,9 @@ fn foreign(block: Opts, m: ItemForeignMod) -> syn::Result<TokenStream> {
                 let check = lit(&format!("js:= typeof {js} === \"function\" && $0 instanceof {js}"));
                 // `is_type_of = path`: the check for `dyn_into` and arguments, when instanceof is not it (a JS string,
                 // a primitive, is a `JsString` but not `instanceof String`)
-                let is_type_of = match o.get("is_type_of") { Some(f) => { let f: syn::Path = syn::parse_str(&f)?; quote! { fn is_type_of(val: &::wasm_bindgen::JsValue) -> bool { #f(val) } } } None => quote!() };
+                // (a path, `JsValue::is_string`, or a closure, web-sys's `|_| false` for an interface with no constructor at
+                // run time)
+                let is_type_of = match o.get("is_type_of") { Some(f) => { let f: syn::Expr = syn::parse_str(&f)?; quote! { fn is_type_of(val: &::wasm_bindgen::JsValue) -> bool { (#f)(val) } } } None => quote!() };
                 let extends: Vec<syn::Path> = o.all("extends").iter().map(|e| syn::parse_str(e)).collect::<syn::Result<_>>()?;
                 let deref = match (extends.first(), o.has("no_deref")) {
                     (Some(p), false) => quote! { impl #ig ::core::ops::Deref for #ident #tg { type Target = #p; fn deref(&self) -> &#p { ::wasm_bindgen::JsCast::unchecked_ref(self) } } },

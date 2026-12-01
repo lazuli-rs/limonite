@@ -1,0 +1,1 @@
+{ "name": "limonite-jscrates-dom", "private": true, "description": "jsdom for jscrates/dom's test.mjs", "dependencies": { "jsdom": "29.1.1" } }

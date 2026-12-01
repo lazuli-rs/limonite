@@ -32,6 +32,8 @@ impl<'tcx> Cx<'tcx> {
     }
     fn to_js(&self, e: E, t: Ty<'tcx>) -> E {
         if self.is_text(t) { return crate::js::call("$str", vec![e]) }
+        // (an Option of text: undefined for None, else the JS string)
+        if matches!(self.kind(t), Kind::EnumOpt { ty, .. } if self.is_text(ty)) { return crate::js::call("$optStrToJs", vec![e]) }
         if let Some(x) = self.option_to_js(e.clone(), t) { return x }
         // a slice or Vec of numbers: a typed array over the same elements, so JS writes through `&mut [u8]` land in
         // the Rust slice; of anything else, a JS array of the elements
@@ -46,6 +48,8 @@ impl<'tcx> Cx<'tcx> {
         if self.is_text(t) { return crate::js::call("$stringFrom", vec![e]) }
         match self.kind(t) {
             Kind::EnumOpt { ty, .. } if !self.is_text(ty) => bin("??", e, E::Null),
+            // (an Option of text from JS, `Element::get_attribute`: None for null or undefined, else a Rust String)
+            Kind::EnumOpt { .. } => crate::js::call("$optStringFrom", vec![e]),
             // a typed array (or array) from JS as a Rust vector of its elements
             Kind::Vec(_) => crate::js::call("$vecFromJs", vec![e]),
             // an Option kept as an object (`Option<JsValue>`, whose value may itself be null): null and undefined are None

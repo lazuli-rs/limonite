@@ -1,0 +1,16 @@
+div: DIV id=box kind=Some("card") class="a" color="red"
+text Some("héllo 😀") len 7
+query: 2 evens, first Some("item 0")
+children 3 nodes 6 html 103
+attrs 4: ["id", "data-kind", "class", "style"]
+node is element true is input false
+click at 3 4 button 0
+click at 0 0 button 0
+clicks 2
+key "Enter" shift true
+input value "abc"
+custom detail Some(42.0)
+storage Some("v1") None len 1
+url https://example.com/a/b?x=1&y=two&z=3+4#frag host example.com path /a/b q Some("two")
+parsed Some("there")
+box after remove false
