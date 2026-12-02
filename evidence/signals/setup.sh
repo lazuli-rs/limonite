@@ -8,7 +8,7 @@ set -e
 [ -f "$1/dist/prod/index.js" ] && [ -n "$2" ] || { echo "usage: setup.sh <@solidjs/signals package folder> <work folder>"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-lazuli=$(cd "$root/../lazuli" && pwd)
+lazuli=$(cd "${LAZULI:-$root/../lazuli}" && pwd)   # LAZULI: another checkout (a worktree pinned for experiments)
 mkdir -p "$2" && work=$(cd "$2" && pwd)
 rm -rf "$work/signals-npm" && cp -R "$1" "$work/signals-npm"
 cp "$here"/*.mjs "$work/"

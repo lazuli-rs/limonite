@@ -8,7 +8,7 @@ set -e
 [ -d "$1/packages/core/src" ] && [ -n "$2" ] || { echo "usage: setup.sh <floating-ui checkout> <work folder>"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-lazuli=$(cd "$root/../lazuli" && pwd)
+lazuli=$(cd "${LAZULI:-$root/../lazuli}" && pwd)   # LAZULI: another checkout (a worktree pinned for experiments)
 mkdir -p "$2" && work=$(cd "$2" && pwd)
 cd "$work"
 # Floating UI's source, and a copy of it with the hand-lowered functions in place of its own
