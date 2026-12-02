@@ -35,3 +35,7 @@ not code this project should reuse.
   all behave identically under `web/behavior.mjs`. Brotli, 1 card / 50 cards: Solid 12.6 / 14.0 KB, Rust + Solid 13.7 / 15.1,
   Svelte 16.3 / 17.8, Vapor 19.7 / 21.0, Vue VDOM 20.7 / 21.9. `err.mjs`: a Vapor handler error reaches `onErrorCaptured`.
   `re.mjs`: `shallowRef` + `triggerRef` accepts in-place changes. `solid-batching.mjs`: Solid 2 reads are stale until flush.
+* `floating-ui/` (2026-12-02): Lazuli's port of Floating UI's core against the original (218 KB / 44.8 KB brotli against
+  11 / 4.0 KB, ~137 µs against 3–4 µs per `computePosition`), and four of its functions lowered by hand from the Rust to
+  what a compiler that knew the Rust's meaning would write: 3.8 KB against Floating UI's 3.5 KB, same speed, 4,000 cases
+  agree. Each line says what the lowering had to know. `setup.sh` builds it from a Floating UI checkout.
