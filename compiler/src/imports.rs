@@ -13,6 +13,39 @@ use crate::js::*;
 use crate::rep::Kind;
 use rustc_middle::ty::{self, Instance, Ty};
 
+/// The identifiers JS text names (not a property after `.`, not an argument `$0`, not inside a string): those a
+/// template's code may mean as globals
+pub fn idents(text: &str) -> Vec<String> {
+    let (mut out, cs): (Vec<String>, Vec<char>) = (vec![], text.chars().collect());
+    let (mut i, mut quote) = (0, None::<char>);
+    while i < cs.len() {
+        let c = cs[i];
+        if let Some(q) = quote { if c == '\\' { i += 2; continue } if c == q { quote = None } i += 1; continue }
+        if c == '"' || c == '\'' || c == '`' { quote = Some(c); i += 1; continue }
+        if c.is_ascii_alphabetic() || c == '_' || c == '$' {
+            let start = i;
+            while i < cs.len() && (cs[i].is_ascii_alphanumeric() || cs[i] == '_' || cs[i] == '$') { i += 1 }
+            let w: String = cs[start..i].iter().collect();
+            let property = cs[..start].iter().rev().find(|c| !c.is_whitespace()) == Some(&'.');
+            let placeholder = w.starts_with('$') && w.len() > 1 && w[1..].chars().all(|c| c.is_ascii_digit());
+            if !property && !placeholder { out.push(w) }
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+/// The identifiers a `js:` link name's JS means as globals: a template's (`= ..`, `const ..`, `once ..`) and a global
+/// it names (`#console.log`, `val#document`, `new#Date`); not an imported module's names, which get local names.
+/// Module-level and local names stay clear of them (module.rs `template_globals`, tree.rs), so that a Rust item or
+/// variable named `alert` does not take the place of the global `alert` a template calls.
+pub fn js_idents(d: &str) -> Vec<String> {
+    if let Some(t) = d.strip_prefix("= ").or_else(|| d.strip_prefix("const ")).or_else(|| d.strip_prefix("once ")) { return idents(t) }
+    let Some((m, n)) = d.split_once('#') else { return vec![] };
+    if !(m.is_empty() || m == "val" || m == "new") { return vec![] }
+    n.split('.').next().filter(|x| !x.is_empty()).map(|x| vec![x.to_string()]).unwrap_or_default()
+}
+
 impl<'tcx> Cx<'tcx> {
     pub fn import(&self, path: &str) -> E {
         let (m, n) = path.split_once('#').unwrap_or(("", path));

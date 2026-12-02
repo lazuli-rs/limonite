@@ -593,11 +593,26 @@ fn compile_passes<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crat
 
 /// One pass over everything reachable: with `free`, the Rc payloads whose counts are skipped; `discover`: only find the
 /// functions. Returns the module and what its functions showed (rcfree.rs).
+/// The identifiers every `js:` foreign function of the program's crates means as globals (imports.rs `js_idents`)
+fn template_globals(tcx: TyCtxt<'_>) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for cnum in std::iter::once(rustc_hir::def_id::LOCAL_CRATE).chain(tcx.crates(()).iter().copied()) {
+        for (_, fm) in tcx.foreign_modules(cnum).iter() {
+            for &d in &fm.foreign_items {
+                if !matches!(tcx.def_kind(d), rustc_hir::def::DefKind::Fn) { continue }
+                if let Some(s) = tcx.codegen_fn_attrs(d).symbol_name { if let Some(k) = s.as_str().strip_prefix("js:") { out.extend(crate::imports::js_idents(k)) } }
+            }
+        }
+    }
+    out
+}
 fn compile_pass<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crate::exports::Export], runtime: &str, free: Option<rustc_data_structures::fx::FxHashSet<ty::Ty<'tcx>>>, discover: bool, off: Option<String>, share_type_ids: bool, ref_plan: Option<std::rc::Rc<crate::refaddr::Plan<'tcx>>>) -> ((String, String), crate::rcfree::Facts<'tcx>) {
     crate::js::STATICS.with(|s| s.borrow_mut().clear());
     FIXED.with(|x| x.borrow_mut().clear());
     COPY.with(|x| x.borrow_mut().clear());
     let mut cx = Cx::new(tcx);
+    // what JS templates mean as globals: no module-level name takes one (imports.rs `js_idents`)
+    cx.names.borrow_mut().extend(template_globals(tcx));
     cx.discover = discover;
     cx.share_type_ids = share_type_ids;
     cx.ref_plan = ref_plan;

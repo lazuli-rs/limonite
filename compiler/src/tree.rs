@@ -817,7 +817,9 @@ pub fn finish_func_locals(f: &mut Func) -> Result<(String, HashSet<String>), Str
     let mut used_globs = HashSet::new();
     fn scan(v: &[S], f: &mut dyn FnMut(&E)) { for s in v { if let S::For(_, Some(i), ..) = s { scan(std::slice::from_ref(i), f) } for e in own_exprs(s) { e.walk(f) } for l in lists(s) { scan(l, f) } } }
     let mut used = vec![0usize; f.vars.len()];
-    scan(&body, &mut |e| match e { E::Glob(g) => { used_globs.insert(g.split('.').next().unwrap().to_string()); } E::New(c, _) => { used_globs.insert(c.clone()); } E::Var(v) => used[*v] += 1, _ => {} });
+    // (and what a JS template's text names: a local may not hide the global it means, imports.rs `idents`)
+    scan(&body, &mut |e| match e { E::Glob(g) => { used_globs.insert(g.split('.').next().unwrap().to_string()); } E::New(c, _) => { used_globs.insert(c.clone()); } E::Var(v) => used[*v] += 1,
+        E::Inline(ps) => for p in ps { if let Part::Lit(l) = p { used_globs.extend(crate::imports::idents(l)) } }, _ => {} });
     let mut owned: HashSet<V> = HashSet::new();
     scan(&body, &mut |e| if let E::Arrow(ps, b, _) = e { owned.extend(ps.iter().copied()); for s in b { if let S::Let(vs, ..) = s { owned.extend(vs.iter().copied()) } } });
     for v in &owned { used[*v] += 1 }
