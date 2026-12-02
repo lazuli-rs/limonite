@@ -198,3 +198,25 @@ fn strict_eq_of_primitives() {
     assert!(!Value::with_eq("1".to_string()).strict_eq(&num(1.0)));
     assert!(!Object::new().to_value().strict_eq(&Object::new().to_value()));
 }
+
+// JSON.stringify(v, null, space): JS's layout on both targets (an entry per line, `": "`, `{}` and `[]` when empty,
+// an object whose properties are all left out `{}`); `space` a number of spaces (at most 10) or a string
+#[test]
+fn json_stringify_space() {
+    use port::json::{parse, stringify_with};
+    let v = parse(r#"{"a":"b","n":[1,{},[]],"o":{},"e":[{"x":null}]}"#).unwrap();
+    assert_eq!(stringify_with(&v, 2).unwrap().unwrap(), "{\n  \"a\": \"b\",\n  \"n\": [\n    1,\n    {},\n    []\n  ],\n  \"o\": {},\n  \"e\": [\n    {\n      \"x\": null\n    }\n  ]\n}");
+    assert_eq!(stringify_with(&v, "\t").unwrap().unwrap(), "{\n\t\"a\": \"b\",\n\t\"n\": [\n\t\t1,\n\t\t{},\n\t\t[]\n\t],\n\t\"o\": {},\n\t\"e\": [\n\t\t{\n\t\t\t\"x\": null\n\t\t}\n\t]\n}");
+    assert_eq!(stringify_with(&v, 0).unwrap(), port::json::stringify(&v).unwrap());
+    let flat = parse(r#"{"k":[1]}"#).unwrap();
+    assert_eq!(stringify_with(&flat, 20).unwrap().unwrap(), format!("{{\n{0}\"k\": [\n{0}{0}1\n{0}]\n}}", " ".repeat(10)));
+    assert_eq!(stringify_with(&flat, "abcdefghijklmn").unwrap().unwrap(), "{\nabcdefghij\"k\": [\nabcdefghijabcdefghij1\nabcdefghij]\n}");
+    // left out: undefined in an object, null in an array
+    let o = Object::new();
+    o.set(&PropertyKey::str("u"), Value::undefined()).unwrap();
+    assert_eq!(stringify_with(&o.to_value(), 2).unwrap().unwrap(), "{}");
+    let a = Object::new_array();
+    a.set(&PropertyKey::index(0), Value::undefined()).unwrap();
+    assert_eq!(stringify_with(&a.to_value(), 2).unwrap().unwrap(), "[\n  null\n]");
+    assert_eq!(stringify_with(&Value::with_eq(5.0), 2).unwrap().unwrap(), "5");
+}

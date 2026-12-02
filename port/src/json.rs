@@ -10,7 +10,29 @@ use crate::thrown::{Thrown, TypeError};
 type R<T> = Result<T, Thrown>;
 
 /// `JSON.stringify(v)`: `None` where JS gives `undefined` (for `undefined` or a function)
-pub fn stringify(v: &Value) -> R<Option<String>> { imp::stringify(v) }
+pub fn stringify(v: &Value) -> R<Option<String>> { imp::stringify(v, "") }
+/// `JSON.stringify(v, null, space)`: indented, one entry per line (`{\n  "a": 1\n}`; `{}` and `[]` when empty).
+/// `space` as JS takes it: a number of spaces (`2`, at most 10) or a string (`"\t"`, its first 10 characters).
+pub fn stringify_with(v: &Value, space: impl Into<Space>) -> R<Option<String>> { imp::stringify(v, &space.into().gap()) }
+
+/// `JSON.stringify`'s `space`: a number of spaces or a string
+#[derive(Clone, Debug, PartialEq)]
+pub enum Space { Spaces(usize), Text(String) }
+impl Space {
+    /// the indent of one level (JS: at most 10 spaces, or the string's first 10 characters)
+    fn gap(&self) -> String {
+        match self {
+            Space::Spaces(n) => " ".repeat((*n).min(10)),
+            // (JS counts UTF-16 units; the same for every character outside the astral planes)
+            Space::Text(t) => t.chars().take(10).collect(),
+        }
+    }
+}
+impl From<usize> for Space { fn from(n: usize) -> Space { Space::Spaces(n) } }
+impl From<u32> for Space { fn from(n: u32) -> Space { Space::Spaces(n as usize) } }
+impl From<i32> for Space { fn from(n: i32) -> Space { Space::Spaces(n.max(0) as usize) } }
+impl From<&str> for Space { fn from(t: &str) -> Space { Space::Text(t.to_string()) } }
+impl From<String> for Space { fn from(t: String) -> Space { Space::Text(t) } }
 /// `JSON.parse(text)`: a `SyntaxError` (as a `TypeError` natively) for bad JSON
 pub fn parse(text: &str) -> R<Value> { imp::parse(text) }
 
@@ -21,18 +43,20 @@ mod imp {
     use crate::js::{thrown_from_js, value_from_js, value_to_js, Js};
     unsafe extern "C" {
         // (`{ u: 1 }` for undefined, else `{ s: text }`; JSON.stringify runs through crate::js::try1, one function per module)
-        #[link_name = "js:const = (v) => { const s = JSON.stringify(v); return s === undefined ? { u: 1 } : { s }; }"]
+        #[link_name = "js:const = (v, gap) => { const s = JSON.stringify(v, null, gap); return s === undefined ? { u: 1 } : { s }; }"]
         fn stringify_fn() -> Js;
         #[link_name = "js:= $0($1, $2)"]
         fn call_in(t: Js, f: Js, v: Js) -> Js;
+        #[link_name = "js:= $0($1, $2, $3)"]
+        fn call2_in(t: Js, f: Js, v: Js, gap: Js) -> Js;
         #[link_name = "js:= JSON.parse"]
         fn parse_fn() -> Js;
         #[link_name = "js:= $0[\"@port/throw\"]"] fn thrown(r: Js) -> Js;
         #[link_name = "js:= \"u\" in $0"] fn is_undef(r: Js) -> bool;
         #[link_name = "js:= $0.s"] fn text_of(r: Js) -> String;
     }
-    pub fn stringify(v: &Value) -> R<Option<String>> {
-        let r = unsafe { call_in(crate::js::try1(), stringify_fn(), value_to_js(v)) };
+    pub fn stringify(v: &Value, gap: &str) -> R<Option<String>> {
+        let r = unsafe { call2_in(crate::js::try2(), stringify_fn(), value_to_js(v), crate::js::text(gap)) };
         if unsafe { crate::js::threw(r) } { return Err(thrown_from_js(unsafe { thrown(r) })) }
         Ok(if unsafe { is_undef(r) } { None } else { Some(unsafe { text_of(r) }) })
     }
@@ -63,8 +87,9 @@ mod imp {
         if n == n.trunc() && n.abs() < 1e21 { return format!("{}", n as i128) }
         format!("{n}")
     }
-    /// `None`: left out (undefined, a function)
-    fn write(v: &Value, o: &mut String) -> R<bool> {
+    /// `None`: left out (undefined, a function). `gap` is one level's indent (empty: no layout), `indent` this
+    /// level's, as JS's SerializeJSONObject and SerializeJSONArray lay them out.
+    fn write(v: &Value, o: &mut String, gap: &str, indent: &str) -> R<bool> {
         if v.is_undefined() || v.is_function() { return Ok(false) }
         if v.is_null() { o.push_str("null"); return Ok(true) }
         if v.is::<bool>() { o.push_str(if v.get::<bool>() { "true" } else { "false" }); return Ok(true) }
@@ -73,32 +98,38 @@ mod imp {
         let n = v.to_number();
         if !n.is_nan() || v.is::<f64>() || v.is::<f32>() { o.push_str(&num(n)); return Ok(true) }
         let Some(obj) = Object::from_value(v) else { return Err(Thrown::new(TypeError("JSON.stringify: a value it cannot write".into()))) };
-        if obj.is_array() {
-            o.push('[');
+        let inner = format!("{indent}{gap}");
+        let mut parts: Vec<String> = vec![];
+        let (open, close) = if obj.is_array() {
             let len = obj.get(&PropertyKey::str("length"))?.to_number() as u32;
             for i in 0..len {
-                if i > 0 { o.push(',') }
-                if !write(&obj.get(&PropertyKey::index(i))?, o)? { o.push_str("null") }
+                let mut part = String::new();
+                if !write(&obj.get(&PropertyKey::index(i))?, &mut part, gap, &inner)? { part = "null".into() }
+                parts.push(part);
             }
-            o.push(']');
+            ('[', ']')
         } else {
-            o.push('{');
-            let mut first = true;
             for k in obj.keys()? {
                 let mut part = String::new();
-                if write(&obj.get(&k)?, &mut part)? {
-                    if !first { o.push(',') }
-                    first = false;
-                    quote(&k.as_str().unwrap_or_default(), o);
-                    o.push(':');
-                    o.push_str(&part);
+                if write(&obj.get(&k)?, &mut part, gap, &inner)? {
+                    let mut entry = String::new();
+                    quote(&k.as_str().unwrap_or_default(), &mut entry);
+                    entry.push_str(if gap.is_empty() { ":" } else { ": " });
+                    entry.push_str(&part);
+                    parts.push(entry);
                 }
             }
-            o.push('}');
+            ('{', '}')
+        };
+        o.push(open);
+        if !parts.is_empty() {
+            if gap.is_empty() { o.push_str(&parts.join(",")) }
+            else { o.push('\n'); o.push_str(&inner); o.push_str(&parts.join(&format!(",\n{inner}"))); o.push('\n'); o.push_str(indent) }
         }
+        o.push(close);
         Ok(true)
     }
-    pub fn stringify(v: &Value) -> R<Option<String>> { let mut o = String::new(); Ok(if write(v, &mut o)? { Some(o) } else { None }) }
+    pub fn stringify(v: &Value, gap: &str) -> R<Option<String>> { let mut o = String::new(); Ok(if write(v, &mut o, gap, "")? { Some(o) } else { None }) }
 
     struct P<'a> { s: &'a [u8], i: usize }
     fn err(m: &str) -> Thrown { Thrown::new(TypeError(format!("JSON.parse: {m}"))) }
