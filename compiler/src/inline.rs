@@ -112,6 +112,8 @@ fn each_expr(f: &Func, g: &mut dyn FnMut(&E)) { for bl in &f.blocks { for s in &
 /// Replaces calls to library functions that are tiny, or called from one place, with their bodies.
 /// `other` counts mentions from outside the functions (vtables, constants).
 pub fn calls(funs: &mut Vec<(String, Out)>, keep: &dyn Fn(&str) -> bool, other: &HashMap<String, usize>) {
+    // (a library that exports nothing has no functions)
+    if funs.is_empty() { return }
     for _round in 0..12 {
         let mut refs: HashMap<String, usize> = other.clone();
         let mut direct: HashMap<String, usize> = HashMap::new();

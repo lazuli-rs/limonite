@@ -85,7 +85,22 @@ const env = { ...process.env, ...TRIM_PATHS, ...(cmd === "size" || policy ? { JS
 const PATCHES = [];
 const DROP_INS = [{ name: "getrandom", dir: "crates/getrandom02", series: "0.2", own: "0.2.17" }, { name: "wait-timeout", dir: "crates/wait-timeout", series: "0.2", own: "0.2.1" }, { name: "rusty-fork", dir: "crates/rusty-fork", series: "0.3", own: "0.3.1" }, { name: "wasm-bindgen-test", dir: "crates/wasm-bindgen-test", series: "0.3", own: "0.3.56" }, { name: "wasm-bindgen", dir: "crates/wasm-bindgen", series: "0.2", own: "0.2.106" }, { name: "js-sys", dir: "crates/js-sys", series: "0.3", own: "0.3.83" }, { name: "os_pipe", dir: "crates/os_pipe", series: "1.2", own: "1.2.2" }, { name: "wasm-bindgen-futures", dir: "crates/wasm-bindgen-futures", series: "0.4", own: "0.4.50" }];
 {
-  const lockFile = ["Cargo.lock", "../Cargo.lock", "../../Cargo.lock"].map((f) => path.resolve(f)).find((f) => fs.existsSync(f));
+  // the project's lockfile: its workspace's, wherever the root is
+  const manifest = spawnSync("cargo", ["+nightly-2026-11-24", "locate-project", "--workspace", "--message-format", "plain"], { encoding: "utf8" }).stdout?.trim();
+  let lockFile = [manifest && path.join(path.dirname(manifest), "Cargo.lock"), ...["Cargo.lock", "../Cargo.lock", "../../Cargo.lock"].map((f) => path.resolve(f))].find((f) => f && fs.existsSync(f));
+  // With none yet, one resolved here, unpatched, as the project's first native build would (the project's files stay
+  // as they are). Labelling the drop-ins with their own versions instead loses them: a fresh resolution takes the
+  // newest web-sys, which pins its js-sys and wasm-bindgen exactly, so cargo leaves the patches unused and builds the
+  // real wasm-bindgen, whose exports the backend never sees.
+  if (!lockFile && manifest) {
+    const fresh = path.join(env.CARGO_TARGET_DIR, "limonite-lock", "fresh", "Cargo.lock");
+    if (!fs.existsSync(fresh) || fs.statSync(fresh).mtimeMs < fs.statSync(manifest).mtimeMs) {
+      fs.mkdirSync(path.dirname(fresh), { recursive: true });
+      const g = spawnSync("cargo", ["+nightly-2026-11-24", "generate-lockfile", "--config", `resolver.lockfile-path=${JSON.stringify(fresh)}`], { encoding: "utf8", stdio: ["inherit", "inherit", "pipe"] });
+      if (g.status !== 0) { process.stderr.write(g.stderr); process.exit(g.status ?? 1); }
+    }
+    lockFile = fresh;
+  }
   const lock = lockFile ? fs.readFileSync(lockFile, "utf8") : "";
   for (const d of DROP_INS) {
     const esc = (x) => x.replace(/[.-]/g, (c) => "\\" + c);
