@@ -69,8 +69,13 @@ a `Cc` node or a small handle: each number a heap allocation.
 * **Native:** `Inner` gains inline variants for `undefined`, `null`, booleans, numbers and short strings, so making and
   cloning them allocates nothing; the rest stays as today.
 * **API:** unchanged, but for what reads a value's Rust type when a JS value could look the same: a `Value::new(5i32)`
-  and a JS number `5` become indistinguishable on the web (both a number). Natively they are already different.
-  Needs a look through Lazuli for code that relies on telling them apart.
+  and a JS number `5` become indistinguishable on the web (both a number). The rule on the web: a number answers
+  `is::<T>()` and `get::<T>()` for every numeric `T` that holds it exactly (so every number is an `f64`, `5` is also
+  an `i32`, `u32`, `usize`...); a string answers `String` and `&'static str`; a boolean `bool`. Natively a `Value`
+  keeps its Rust type, as today. Lazuli checked its crates (2026-12-02): no checks on `i32`; the router's
+  `is::<f64>()` on a JS timestamp and an array's length want exactly this rule; signals' `String` / `&'static str`
+  cases are both empty-string checks and collapse harmlessly; the `bool` checks are unaffected; typed payloads
+  (`Accessor`, `Item<T>`, ...) are structs, which keep their type on both targets.
 * **Risk:** the largest change here, in port's most used type. It goes first because most of the rest builds on it.
 
 ### 2. `port::Func` as a JS function
@@ -120,7 +125,10 @@ Kobalte's port has its own (`lazuli::props`). Each would be in port, with a nati
 `v.x` on the web. With 1 and 4, that is the whole of what the hand-lowering of floating-ui needed. Taking JS's
 construct means taking its exact behaviour: the order its getters run in, its error messages, its microtasks.
 
-This is the only change that adds API to port. Lazuli's ports would move to it from their own helpers.
+This is the only change that adds API to port. Lazuli's ports would move to it from their own helpers, the leaves
+only (Lazuli, 2026-12-02): `lazuli::props::get`, the object-literal part of `props!` (data properties and `get key()`
+getters) and Kobalte's call and access helpers forward to port's; Solid's own rules (`merge` as mergeProps, `omit` and
+`split` as splitProps, the rest spread) stay Lazuli's, built on port's helpers.
 
 ### 7. Enums without a wrapper (the compiler)
 
@@ -151,5 +159,5 @@ carrying a `Value` (any JS value) keeps its tag.
 
 * For the user: is the order right, and is item 6 (new API in port, which Lazuli's ports move to) the right way to
   state the meaning of JS-construct helpers, rather than a macro?
-* For Lazuli: does anything rely on telling a `Value::new(5i32)` from a JS number on the web (item 1)? Does Kobalte's
-  `lazuli::props` fit item 6's vocabulary?
+* For Lazuli (answered 2026-12-02, folded into items 1 and 6): what tells primitive `Value`s apart, and how much of
+  `lazuli::props` fits item 6.
