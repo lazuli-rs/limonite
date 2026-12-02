@@ -40,7 +40,17 @@ pub fn idents(text: &str) -> Vec<String> {
 /// Module-level and local names stay clear of them (module.rs `template_globals`, tree.rs), so that a Rust item or
 /// variable named `alert` does not take the place of the global `alert` a template calls.
 pub fn js_idents(d: &str) -> Vec<String> {
-    if let Some(t) = d.strip_prefix("= ").or_else(|| d.strip_prefix("const ")).or_else(|| d.strip_prefix("once ")) { return idents(t) }
+    if let Some(t) = d.strip_prefix("= ").or_else(|| d.strip_prefix("const ")).or_else(|| d.strip_prefix("once ")) {
+        // (not a `{module#name}`: an import, which gets a local name of its own)
+        let mut plain = String::new(); let mut rest = t;
+        while let Some(i) = rest.find('{') {
+            plain.push_str(&rest[..i]);
+            let after = &rest[i + 1..];
+            match after.find('}') { Some(j) if after[..j].contains('#') && !after[..j].contains(' ') => rest = &after[j + 1..], _ => { plain.push('{'); rest = after } }
+        }
+        plain.push_str(rest);
+        return idents(&plain)
+    }
     let Some((m, n)) = d.split_once('#') else { return vec![] };
     if !(m.is_empty() || m == "val" || m == "new") { return vec![] }
     n.split('.').next().filter(|x| !x.is_empty()).map(|x| vec![x.to_string()]).unwrap_or_default()

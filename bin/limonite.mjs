@@ -453,7 +453,7 @@ async function wasmPieces(outputs) {
   const names = new Set();
   for (const f of outputs) {
     if (!fs.existsSync(f)) continue;
-    for (const m of fs.readFileSync(f, "utf8").matchAll(/wasmFunction\(new URL\("([A-Za-z0-9_]+)\.wasm", import\.meta\.url\), "limonite_wasm_/g)) names.add(m[1]);
+    for (const m of fs.readFileSync(f, "utf8").matchAll(/wasmFunction(?:\$\d+)?\(new URL\("([A-Za-z0-9_]+)\.wasm", import\.meta\.url\), "limonite_wasm_/g)) names.add(m[1]);
   }
   if (names.size === 0) return true;
   fs.copyFileSync(path.join(ROOT, "crates/limonite-wasm/js/limonite-wasm.js"), path.join(out, "limonite-wasm.js"));
