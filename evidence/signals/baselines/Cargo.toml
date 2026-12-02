@@ -1,0 +1,11 @@
+[package]
+name = "baselines"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+floem_reactive = "0.2.0"
+sycamore-reactive = "0.9.4"
+
+[workspace]

@@ -39,3 +39,8 @@ not code this project should reuse.
   11 / 4.0 KB, ~137 µs against 3–4 µs per `computePosition`), and four of its functions lowered by hand from the Rust to
   what a compiler that knew the Rust's meaning would write: 3.8 KB against Floating UI's 3.5 KB, same speed, 4,000 cases
   agree. Each line says what the lowering had to know. `setup.sh` builds it from a Floating UI checkout.
+* `signals/` (2026-12-02): lazuli-signals (Solid 2's signals ported to typed Rust) on three workloads (wide, deep,
+  many effects) against Solid's own JS, and natively against Sycamore, Floem and Leptos (also as wasm). Its JS is
+  faster than Solid's on the wide one and about 2x slower on the others; natively Sycamore is 4.5–6x faster. Size 5x
+  Solid's; `setSignal` lowered by hand from the Rust is 927 B against Solid's 700 B (Limonite: 2,275 B). A native
+  profile: 59% goes to allocation, thread-locals, closure shims and reference counts. Basis of docs/LOWERING.md.
