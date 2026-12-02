@@ -109,6 +109,7 @@ const KEYS: &[&str] = &[
     // strings
     "core::str::converts::from_utf8", "core::str::validations::run_utf8_validation",
     "<str as PartialEq>::eq", "<alloc::string::String as PartialEq>::eq",
+    "str::contains", "str::starts_with", "str::ends_with", "str::replace", "str::replacen",
     // panics
     "core::panicking::panic", "core::panicking::panic_fmt", "core::panicking::panic_nounwind", "core::panicking::panic_nounwind_fmt",
     "core::panicking::panic_display", "core::panicking::panic_str_2015", "core::panicking::panic_explicit",

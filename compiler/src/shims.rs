@@ -172,6 +172,20 @@ pub fn shim<'tcx>(f: &mut F<'_, 'tcx>, key: &'static str, inst: Instance<'tcx>, 
             if matches!(cx.kind(dt), Kind::Vec(e) if cx.storage(e) != "Array") || matches!(f.k(dt), Kind::Vec(e) if cx.storage(e) != "Array") && matches!(cx.kind(a[0].1), Kind::Slice(_) | Kind::Ref(_)) => call("$owned", vec![x(0)]),
         // ASCII text is changed directly; anything else goes through std's tables
         "str::to_lowercase" | "str::to_uppercase" => { let v = stable(f, x(0)); let full = call(&cx.fn_name(inst), vec![v.clone()]); E::Cond(b(call("$ascii", vec![v.clone()])), b(call(if key.ends_with("lowercase") { "$lower" } else { "$upper" }, vec![v])), b(full)) }
+        // ------------------------------------------------ searching text: JS's own search, for a &str or char pattern
+        // (text is JS text underneath, rt.js Text, and well-formed, so a match of UTF-8 bytes is a match of UTF-16
+        // units; any other pattern, a closure or a set of chars, compiles std's body)
+        "str::contains" | "str::starts_with" | "str::ends_with" | "str::replace" | "str::replacen" => {
+            let Some(p) = t0.and_then(|t| match t.kind() { ty::Char => Some(call("$char", vec![x(1)])), ty::Ref(_, s, _) if s.is_str() => Some(call("$str", vec![x(1)])), _ => None }) else { return Ok(None) };
+            let s = call("$str", vec![x(0)]);
+            match key {
+                "str::contains" => mcall(s, "includes", vec![p]),
+                "str::starts_with" => mcall(s, "startsWith", vec![p]),
+                "str::ends_with" => mcall(s, "endsWith", vec![p]),
+                "str::replace" => call("$replaceText", vec![s, p, call("$str", vec![x(2)]), num(u32::MAX)]),
+                _ => call("$replaceText", vec![s, p, call("$str", vec![x(2)]), x(3)]),
+            }
+        }
         "alloc::string::String::new" => E::New("Text".into(), vec![E::Str(String::new())]),
         "alloc::string::String::with_capacity" => E::New("Text".into(), vec![E::Str(String::new()), x(0)]),
         "alloc::string::String::reserve" => { f.cur.push(S::Expr(call("$reserve", vec![x(0), x(1)]))); E::Undef }

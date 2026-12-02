@@ -98,6 +98,36 @@ fn fixed_ctor_args<'tcx>(cx: &Cx<'tcx>, funs: &mut Vec<(String, Out)>) {
 /// `new C(x.a, x.b.slice(), x.c)`, a copy of `x` field by field that stayed a copy: `C.$copy(x)`, a static
 /// method of C doing the same (`x` need not be a C: a struct of another type with the same fields is copied too). For
 /// plain struct classes whose fields are numbers, references or arrays of them (an array field `.slice()`d).
+/// String literals left in functions (`$s("placement")`: a property name, a key, a message) become module constants
+/// made once, so a call no longer looks the text up in the runtime's table each time. `$s` hands out one `Text` per
+/// literal already, so the value is the same object as before. (Late: the optimizer's rewrites read `$s("..")` calls.)
+fn hoist_strs<'tcx>(cx: &Cx<'tcx>, funs: &mut Vec<(String, Out)>) {
+    let mut made: Vec<(String, E)> = vec![];
+    let mut name_of = |s: &String| -> String {
+        let key = format!("str {s}");
+        if let Some(n) = cx.hoisted.borrow().get(&key) { return n.clone() }
+        let n = cx.fresh(&format!("S{}", made.len()));
+        cx.hoisted.borrow_mut().insert(key, n.clone());
+        made.push((n.clone(), call("$s", vec![E::Str(s.clone())])));
+        n
+    };
+    for (_, o) in funs.iter_mut() {
+        let Out::Fun(f) = o else { continue };
+        let mut g = |e: &mut E| e.walk_mut(&mut |x| {
+            let E::Call(h, a) = x else { return };
+            if **h != glob("$s") || a.len() != 1 { return }
+            let E::Str(s) = &a[0] else { return };
+            *x = glob(&name_of(s));
+        });
+        for bl in f.blocks.iter_mut() {
+            for s in bl.s.iter_mut() { match s { S::Assign(l, e) => { for k in l.kids_mut() { g(k) } g(e) } S::Expr(e) => g(e), S::Check(a, m) => { g(a); g(m) } S::Let(_, Some(e), _) => g(e), _ => {} } }
+            if let Some(e) = bl.t.expr_mut() { g(e) }
+        }
+    }
+    // (first among the constants: nothing defined before them may need one at load)
+    cx.defs.borrow_mut().splice(0..0, made);
+}
+
 fn clone_calls<'tcx>(cx: &Cx<'tcx>, funs: &mut Vec<(String, Out)>) {
     COPY.with(|x| x.borrow_mut().clear());
     let split = cx.split64.borrow().clone();
@@ -698,6 +728,7 @@ fn compile_pass<'tcx>(tcx: TyCtxt<'tcx>, main: Option<DefId>, exported: &[crate:
         for _ in 0..8 { let cs: Vec<_> = cx.classes.borrow().iter().map(|(t, c)| (*t, c.clone())).collect(); for (t, c) in &cs { class_text(&cx, *t, c); } }
         fixed_ctor_args(&cx, &mut funs);
         clone_calls(&cx, &mut funs);
+        hoist_strs(&cx, &mut funs);
     }
     let mut locals: HashMap<String, HashSet<String>> = HashMap::new();
     let fns: Vec<(String, String)> = funs.into_iter().map(|(n, o)| { let t = match o { Out::Text(t) => t, Out::Fun(mut f) => match tree::finish_func_locals(&mut f) { Ok((t, l)) => { locals.insert(n.clone(), l); t } Err(e) => { cx.zombies.borrow_mut().push(format!("{e} (in {n})")); format!("function {n}() {{\n  $unsupported({});\n}}\n", tree::escape(&e)) } } }; (n, t) }).collect();

@@ -1255,6 +1255,18 @@ export function $ascii(s) { if (s instanceof Text && s.js !== null) return !nonA
 export function $lower(s) { if (s instanceof Text && s.js !== null) return new Text(s.js.toLowerCase()); const n = s.len, r = new Uint8Array(n); for (let i = 0; i < n; i++) { const c = s.b[s.o + i]; r[i] = c >= 65 && c <= 90 ? c + 32 : c; } return new Vec(r, n); }
 export function $upper(s) { if (s instanceof Text && s.js !== null) return new Text(s.js.toUpperCase()); const n = s.len, r = new Uint8Array(n); for (let i = 0; i < n; i++) { const c = s.b[s.o + i]; r[i] = c >= 97 && c <= 122 ? c - 32 : c; } return new Vec(r, n); }
 export const $char = (c) => String.fromCodePoint(c);
+// str::replace and replacen (shims.rs) with a &str or char pattern, on JS text: the first n matches (n: a usize; the
+// largest for replace) replaced with `to`. An empty pattern matches at every char boundary, the end included.
+export function $replaceText(s, from, to, n) {
+  let r = "", k = 0;
+  if (from === "") {
+    for (const ch of s) { if (k < n) { r += to; k++; } r += ch; }
+    return new Text(k < n ? r + to : r);
+  }
+  let i = 0;
+  for (let j; k < n && (j = s.indexOf(from, i)) >= 0; k++) { r += s.slice(i, j) + to; i = j + from.length; }
+  return new Text(r + s.slice(i));
+}
 
 // ---- numbers
 // 64-bit integers: the same 8 bytes as one BigInt or two 32-bit numbers (little endian)
